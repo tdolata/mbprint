@@ -69,6 +69,18 @@ Connection::Connection(const Config &cfg) : verbose(cfg.verbose) {
         if (mb == nullptr) Fail("Unable to create the libmodbus TCP context");
     }
 
+    // The standard allows serial addresses up to 247; 248-255 are reserved but used by some devices.
+    if (cfg.rtu && cfg.modbusid > 247) {
+#if LIBMODBUS_VERSION_CHECK(3, 1, 8)
+        if (modbus_enable_quirks(mb, MODBUS_QUIRK_MAX_SLAVE) == -1) Fail("modbus_enable_quirks");
+#else
+        modbus_free(mb);
+        mb = nullptr;
+        throw runtime_error("serial slave address " + to_string(cfg.modbusid) +
+                            " (above 247) needs libmodbus 3.1.8 or newer");
+#endif
+    }
+
     if (cfg.modbusid != -1 && modbus_set_slave(mb, cfg.modbusid) == -1)
         Fail("modbus_set_slave " + to_string(cfg.modbusid));
 

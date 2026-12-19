@@ -55,7 +55,7 @@ IP address of a Modbus TCP device.
 |--------|-------------|
 | `-i interface` | Serial device (a path starting with `/`) or the IP address / host name of a Modbus TCP device. Required. |
 | `-p port` | TCP port (default 502). |
-| `-d id` | Slave address of the device (0-255). Required for the serial line. For Modbus TCP it is the unit identifier, which gateways use to select a device; without `-d` the library default (255) is sent. |
+| `-d id` | Slave address of the device (0-255). Required for the serial line. Addresses 248-255 are reserved by the Modbus standard but used by some serial devices; they need libmodbus 3.1.8 or newer. For Modbus TCP it is the unit identifier, which gateways use to select a device; without `-d` the library default (255) is sent. |
 | `-b baud` | Baud rate of the serial line (default 9600). |
 | `-s 8N1` | Serial line settings: data bits (5-8), parity (`N` none, `E` even, `O` odd) and stop bits (1 or 2), e.g. `8E1`, `7O2`. Default `8N1`. |
 | `-T ms` | Response timeout in milliseconds (1-600000, default 500). |
@@ -205,6 +205,12 @@ Slave 3 on a serial line, 19200 baud, even parity; register 0 holds tenths of a 
 
 ```sh
 mbprint -i/dev/ttyUSB0 -b19200 -s8E1 -d3 "Voltage {%.1f:e0/10} V"
+```
+
+A serial device with the address 255:
+
+```sh
+mbprint -i/dev/ttyUSB0 -d255 "{%d:e0} {%d:e1}"
 ```
 
 A 32-bit hex value and a float, slave 1 on /dev/ttyS0:

@@ -33,7 +33,7 @@ static void Help(ostream &os) {
     os << " -T [ms]               response timeout (default 500)" << endl;
     os << " -r [count]            retries after a timeout or broken connection (default 0)" << endl;
     os << " -e [text]             show text for values that could not be read and go on" << endl;
-    os << " -d [modbus id]        modbus slave address (required for serial) / unit id" << endl;
+    os << " -d [modbus id]        slave address 0-255 (required for serial) / unit id" << endl;
     os << " -g [registers]        max unused registers read to join placeholders into" << endl;
     os << "                       one request (default 125, 0 = only adjacent)" << endl;
     os << " -v                    print modbus requests to stderr" << endl;
