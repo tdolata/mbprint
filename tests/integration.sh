@@ -50,6 +50,7 @@ expect "signed and float" "-1 -2 4294967294 1.50" 0 "{%d:e2} {%d:a6} {%u:a6} {%.
 expect "binary" "0001001000110100" 0 "{%b:e0}"
 expect "repeated placeholder" "1234 1234" 0 "{%04x:e0} {%04x:e0}"
 expect "unit id over tcp" "-1" 0 -d1 "{%d:e2}"
+expect "unit id 255 over tcp" "-1" 0 -d255 "{%d:e2}"
 expect "invalid format" "mbprint: unsupported display format: '%p' in {%p:e0}" 1 "{%p:e0}"
 expect "illegal address" "mbprint: modbus_read_registers index:25 count:1: Illegal data address" 1 "{%d:e25}"
 

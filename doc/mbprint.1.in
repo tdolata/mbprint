@@ -74,6 +74,8 @@ TCP port (default 502).
 .BI \-d " id"
 Slave address of the device (0\-255).
 Required for the serial line.
+Addresses 248\-255 are reserved by the Modbus standard but used by some
+serial devices; they need libmodbus 3.1.8 or newer.
 For Modbus TCP it is the unit identifier, which gateways use to select a
 device; without
 .B \-d
@@ -426,6 +428,14 @@ Slave 3 on a serial line, 19200 baud, even parity; register 0 holds tenths of a 
 .RS
 .EX
 mbprint \-i/dev/ttyUSB0 \-b19200 \-s8E1 \-d3 "Voltage {%.1f:e0/10} V"
+.EE
+.RE
+.PP
+A serial device with the address 255:
+.PP
+.RS
+.EX
+mbprint \-i/dev/ttyUSB0 \-d255 "{%d:e0} {%d:e1}"
 .EE
 .RE
 .PP

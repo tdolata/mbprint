@@ -27,4 +27,7 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME docs
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_docs.py
                 ${PROJECT_SOURCE_DIR} $<TARGET_FILE:mbprint> $<TARGET_FILE:example_check>)
+
+    # Modbus RTU over a pseudo terminal
+    add_test(NAME rtu COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/rtu.sh $<TARGET_FILE:mbprint> ${Python3_EXECUTABLE})
 endif()
