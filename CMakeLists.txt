@@ -1,27 +1,44 @@
 cmake_minimum_required(VERSION 3.10)
-project(mbprint)
+project(mbprint VERSION 1.1.0 LANGUAGES CXX)
 
-include(FindPkgConfig)
+include(GNUInstallDirs)
+find_package(PkgConfig REQUIRED)
 
-#set(CMAKE_BUILD_TYPE Release)
+option(MBPRINT_BUILD_TESTS "Build unit and integration tests" ON)
 
-set (CMAKE_CXX_STANDARD 14)
-set (CMAKE_INTERPROCEDURAL_OPTIMIZATION true)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION true)
 
 add_compile_options(-Wall -Wextra)
 
 pkg_search_module(MODBUS REQUIRED libmodbus)
 
-# add the executable
-add_executable(mbprint 
-	mbprint.cpp
-	connect.cpp
-	poll.cpp
-	config.cpp
+# Logic independent of libmodbus (unit tested)
+add_library(mbprint_core STATIC
+    config.cpp
+    format.cpp
+    pattern.cpp
+    poll.cpp
 )
+target_include_directories(mbprint_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-#target_link_libraries(mbprint -s -static-libgcc -static-libstdc++ -static)
-target_link_libraries(mbprint optimized -s)
+add_executable(mbprint
+    mbprint.cpp
+    connect.cpp
+)
+target_include_directories(mbprint SYSTEM PRIVATE ${MODBUS_INCLUDE_DIRS})
+target_link_libraries(mbprint PRIVATE mbprint_core ${MODBUS_LDFLAGS})
+target_link_libraries(mbprint PRIVATE optimized -s)
 
-target_include_directories(mbprint SYSTEM PUBLIC ${MODBUS_INCLUDE_DIRS})
-target_link_libraries(mbprint ${MODBUS_LIBRARIES})
+install(TARGETS mbprint RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES README.md LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
+
+if(MBPRINT_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

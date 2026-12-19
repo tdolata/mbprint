@@ -1,5 +1,24 @@
 # mbprint
+[![build](https://github.com/tdolata/mbprint/actions/workflows/build.yml/badge.svg)](https://github.com/tdolata/mbprint/actions/workflows/build.yml)
+
 An application that displays Modbus registers in a similar way to printf.
+
+## Build, test and install
+
+Requires CMake (3.10+), a C++14 compiler, pkg-config and libmodbus
+(`sudo apt-get install cmake pkg-config libmodbus-dev`).
+
+```sh
+cmake -S . -B build                  # Release by default
+cmake --build build
+ctest --test-dir build --output-on-failure
+sudo cmake --install build           # /usr/local/bin/mbprint
+```
+
+Use `-DCMAKE_INSTALL_PREFIX=...` to install elsewhere and `-DMBPRINT_BUILD_TESTS=OFF`
+to skip building the tests.
+
+## Usage
 
 mbprint [opt] "pattern string"<br>
 Options:<br>

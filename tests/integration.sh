@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Integration test: runs mbprint against a local Modbus TCP test server.
+# Usage: integration.sh MBPRINT TEST_SERVER
+set -u
+MBPRINT=$1
+SERVER=$2
+WORK=$(mktemp -d)
+LOG=$WORK/requests.log
+FAILED=0
+SERVER_PID=
+
+cleanup() { [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; rm -rf "$WORK"; }
+trap cleanup EXIT
+
+for attempt in 1 2 3 4 5; do
+    PORT=$((20000 + RANDOM % 20000))
+    rm -f "$LOG"
+    "$SERVER" "$PORT" "$LOG" &
+    SERVER_PID=$!
+    for _ in $(seq 50); do
+        [ -s "$LOG" ] && break
+        kill -0 "$SERVER_PID" 2>/dev/null || break
+        sleep 0.1
+    done
+    [ -s "$LOG" ] && break
+    kill "$SERVER_PID" 2>/dev/null; SERVER_PID=
+done
+[ -n "$SERVER_PID" ] || { echo "cannot start test server"; exit 1; }
+
+requests() { grep -vc ready "$LOG"; }
+
+# expect NAME EXPECTED_OUTPUT EXPECTED_RC [mbprint args...]
+expect() {
+    local name=$1 want=$2 want_rc=$3; shift 3
+    local got rc
+    got=$("$MBPRINT" -i127.0.0.1 -p"$PORT" "$@" 2>&1); rc=$?
+    if [ "$got" == "$want" ] && [ "$rc" == "$want_rc" ]; then
+        echo "[  OK  ] $name"
+    else
+        echo "[ FAIL ] $name"
+        echo "    expected (rc=$want_rc): $want"
+        echo "    got      (rc=$rc): $got"
+        FAILED=1
+    fi
+}
+
+expect "byte orders" "a=12345678 b=34127856 c=56781234 d=78563412 e=1234 f=3412" 0 \
+    "a={%08x:a0} b={%08x:b0} c={%08x:c0} d={%08x:d0} e={%04x:e0} f={%04x:f0}"
+expect "signed and float" "-1 -2 4294967294 1.50" 0 "{%d:e2} {%d:a6} {%u:a6} {%.2f:a4}"
+expect "binary" "0001001000110100" 0 "{%b:e0}"
+expect "repeated placeholder" "1234 1234" 0 "{%04x:e0} {%04x:e0}"
+expect "unit id over tcp" "-1" 0 -d1 "{%d:e2}"
+expect "invalid format" "mbprint: unsupported display format: '%s' in {%s:e0}" 1 "{%s:e0}"
+expect "illegal address" "mbprint: modbus_read_registers index:25 count:1: Illegal data address" 1 "{%d:e25}"
+
+exit $FAILED

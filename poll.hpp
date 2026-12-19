@@ -2,19 +2,19 @@
 #define _POLL_HPP_
 
 #include "config.hpp"
-#include "connect.hpp"
-#include <regex>
+#include "pattern.hpp"
+#include "reader.hpp"
 #include <string>
+#include <vector>
 
 class Poll {
 private:
-    static const std::regex R;
-
-    const std::string Pattern;
+    const std::vector<PatternItem> Items;
 public:
-    explicit Poll(const Config &cfg) : Pattern(cfg.Pattern) {}
+    explicit Poll(const std::string &pattern) : Items(ParsePattern(pattern)) {}
 
-    void Loop(Connection &conn);
+    // Reads all registers used by the pattern and returns the filled-in text.
+    std::string Render(RegisterReader &reader) const;
 };
 
 #endif
