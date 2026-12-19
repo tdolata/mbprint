@@ -49,6 +49,8 @@ int main(int argc, char **argv) {
         opt.intervalMs = config.intervalMs;
         opt.iterations = config.iterations;
         opt.clear = config.clear;
+        opt.format = ParseOutputFormat(config.output);
+        opt.measurement = config.measurement;
         return RunLoop(poll, connection, opt, cout, cerr, SleepUntilOrSignal);
     } catch (const exception &e) {
         cerr << "mbprint: " << e.what() << endl;

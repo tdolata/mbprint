@@ -101,4 +101,20 @@ mbprint: modbus_read_registers index:25 count:1: Illegal data address" 1 -eERR "
 expect "response timeout option" "4660" 0 -T200 -r2 "{%d:e0}"
 expect "connection refused" "mbprint: Connection 127.0.0.1 failed: Connection refused" 1 -p1 "{%d:e0}"
 
+# expect_match NAME REGEX [mbprint args...]
+expect_match() {
+    local name=$1 want=$2; shift 2
+    local got; got=$("$MBPRINT" -i127.0.0.1 -p"$PORT" "$@" 2>&1)
+    if [[ "$got" =~ $want ]]; then
+        echo "[  OK  ] $name"
+    else
+        echo "[ FAIL ] $name: '$got' does not match '$want'"; FAILED=1
+    fi
+}
+
+TS='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}\.[0-9]{3}[-+][0-9]{2}:[0-9]{2}'
+expect_match "csv" "^time,u,hr0"$'\n'"$TS,-1,4660$" -o csv "{u=%d:e2} {%d:e0}"
+expect_match "json" "^\\{\"time\":\"$TS\",\"u\":-1,\"name\":\"mbprint\"\\}$" -o json "{u=%d:e2} {name=%s:e16#4}"
+expect_match "influx" "^power u=-1i,f=1.5 [0-9]{19}$" -o influx -m power "{u=%d:e2} {f=%g:a4}"
+
 exit $FAILED

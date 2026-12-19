@@ -40,6 +40,8 @@ static void Help(ostream &os) {
     os << " -t [ms]               read continuously every ms milliseconds (until Ctrl+C)" << endl;
     os << " -n [count]            number of reads (default 1, or unlimited with -t)" << endl;
     os << " -c                    clear the terminal before each output (like watch)" << endl;
+    os << " -o [format]           output: text (default), csv, json, influx" << endl;
+    os << " -m [name]             influx measurement name (default mbprint)" << endl;
     os << " -h                    help" << endl;
     os << "Pattern string:" << endl;
     os << " {[name=]FORMAT:[ORDER][TYPE]INDEX[.BIT][#COUNT][SCALE][@AREA]}" << endl;
@@ -82,7 +84,7 @@ Config::Config(int argc, char **argv) {
     bool portSet = false;
     bool iterationsSet = false;
 
-    while ((opt = getopt(argc, argv, "i:p:b:s:T:r:e:d:g:vt:n:ch")) != -1) {
+    while ((opt = getopt(argc, argv, "i:p:b:s:T:r:e:d:g:vt:n:co:m:h")) != -1) {
         switch (opt) {
             case 'i':
                 interface = optarg;
@@ -135,6 +137,16 @@ Config::Config(int argc, char **argv) {
                 break;
             case 'c':
                 clear = true;
+                break;
+            case 'o':
+                output = optarg;
+                if (output != "text" && output != "csv" && output != "json" && output != "influx") {
+                    cerr << "Invalid value for -o: '" << output << "' (expected text, csv, json or influx)" << endl;
+                    exit(EXIT_FAILURE);
+                }
+                break;
+            case 'm':
+                measurement = optarg;
                 break;
             case 'h':
                 Help(cout);

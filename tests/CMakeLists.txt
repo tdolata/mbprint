@@ -6,6 +6,7 @@ add_executable(mbprint_tests
     test_batch.cpp
     test_loop.cpp
     test_features.cpp
+    test_output.cpp
 )
 target_link_libraries(mbprint_tests PRIVATE mbprint_core)
 add_test(NAME unit COMMAND mbprint_tests)

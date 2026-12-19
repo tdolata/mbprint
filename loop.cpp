@@ -10,11 +10,19 @@ int RunLoop(Poll &poll, RegisterReader &reader, const LoopOptions &opt, ostream 
         for (const string &e : poll.Errors()) err << "mbprint: " << e << endl;
         return poll.Errors().empty() ? 0 : 1;
     };
-
-    if (opt.iterations == 1) {
-        out << poll.Render(reader) << endl;
+    auto print = [&](bool clear) {
+        const auto time = chrono::system_clock::now();
+        const Sample s = poll.Read(reader);
+        const string line = FormatRecord(opt.format, s, time, opt.measurement);
+        if (clear && opt.format == OutputFormat::Text) out << "\033[H\033[2J";
+        if (!line.empty() || opt.format == OutputFormat::Text) out << line << endl;
         return report();
-    }
+    };
+
+    const string header = FormatHeader(opt.format, poll.FieldNames());
+    if (!header.empty()) out << header << endl;
+
+    if (opt.iterations == 1) return print(false);
 
     const auto interval = chrono::milliseconds(opt.intervalMs);
     auto next = Clock::now();
@@ -28,10 +36,7 @@ int RunLoop(Poll &poll, RegisterReader &reader, const LoopOptions &opt, ostream 
             if (!sleepUntil(next)) break;
         }
         try {
-            const string text = poll.Render(reader);
-            if (opt.clear) out << "\033[H\033[2J";
-            out << text << endl;
-            if (report()) result = 1;
+            if (print(opt.clear)) result = 1;
         } catch (const ModbusError &e) {
             err << "mbprint: " << e.what() << endl;
             result = 1;

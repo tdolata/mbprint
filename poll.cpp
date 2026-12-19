@@ -11,10 +11,34 @@ static PollOptions WithGap(int maxGap) {
 
 Poll::Poll(const string &pattern, int maxGap) : Poll(pattern, WithGap(maxGap)) {}
 
+static string DefaultName(const PatternItem &it) {
+    static const char *const prefix[] = {"hr", "ir", "co", "di"};
+    string n = prefix[(int)it.area] + to_string(it.index);
+    if (it.spec.bit >= 0) n += "_" + to_string(it.spec.bit);
+    return n;
+}
+
 Poll::Poll(const string &pattern, const PollOptions &options) : Items(ParsePattern(pattern)), Options(options) {
-    for (const PatternItem &it : Items)
-        if (it.placeholder) Ranges.push_back({it.index, it.count, it.area});
+    map<string, bool> seenText;
+    map<string, int> seenName;
+    for (size_t i = 0; i < Items.size(); i++) {
+        const PatternItem &it = Items[i];
+        if (!it.placeholder) continue;
+        Ranges.push_back({it.index, it.count, it.area});
+
+        if (seenText[it.text]) continue;   // the same placeholder twice is one field
+        seenText[it.text] = true;
+        string name = it.name.empty() ? DefaultName(it) : it.name;
+        if (int n = seenName[name]++) name += "_" + to_string(n + 1);
+        Columns.emplace_back(name, i);
+    }
     Plan = PlanBlocks(Ranges, Options.maxGap);
+}
+
+vector<string> Poll::FieldNames() const {
+    vector<string> names;
+    for (auto &c : Columns) names.push_back(c.first);
+    return names;
 }
 
 // Errors where the device answered (modbus exceptions) are not retried.
@@ -66,13 +90,16 @@ size_t Poll::ReadBlock(RegisterReader &reader, size_t planIndex, Data &data) {
     return 1;
 }
 
-string Poll::Render(RegisterReader &reader) {
+Sample Poll::Read(RegisterReader &reader) {
     Data data;
     LastErrors.clear();
     for (size_t i = 0; i < Plan.size();) i += ReadBlock(reader, i, data);
 
+    vector<string> values(Items.size());
+    vector<bool> ok(Items.size(), true);
     string out;
-    for (const PatternItem &it : Items) {
+    for (size_t n = 0; n < Items.size(); n++) {
+        const PatternItem &it = Items[n];
         if (!it.placeholder) {
             out += it.text;
             continue;
@@ -86,13 +113,28 @@ string Poll::Render(RegisterReader &reader) {
             else v[i] = a->second;
         }
         if (missing) {
+            ok[n] = false;
             out += Options.errorText;
             continue;
         }
 
-        if (it.isText) out += FormatText(v.data(), it.count, it.order, it.format);
-        else if (IsBitArea(it.area)) out += FormatValue(v[0] ? 1 : 0, it.spec, it.format);
-        else out += FormatValue(Decode(v.data(), it.order), it.spec, it.format);
+        if (it.isText) values[n] = FormatText(v.data(), it.count, it.order, it.format);
+        else if (IsBitArea(it.area)) values[n] = FormatValue(v[0] ? 1 : 0, it.spec, it.format);
+        else values[n] = FormatValue(Decode(v.data(), it.order), it.spec, it.format);
+        out += values[n];
     }
-    return out;
+
+    Sample s;
+    s.text = out;
+    for (auto &c : Columns) {
+        const PatternItem &it = Items[c.second];
+        Field f;
+        f.name = c.first;
+        f.value = values[c.second];
+        f.ok = ok[c.second];
+        const char conv = it.format.back();
+        f.integer = conv == 'd' || conv == 'i' || conv == 'u';
+        s.fields.push_back(f);
+    }
+    return s;
 }

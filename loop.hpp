@@ -1,6 +1,7 @@
 #ifndef _LOOP_HPP_
 #define _LOOP_HPP_
 
+#include "output.hpp"
 #include "poll.hpp"
 #include "reader.hpp"
 #include <chrono>
@@ -10,7 +11,9 @@
 struct LoopOptions {
     int intervalMs = 0;      // time between the starts of two reads
     long iterations = 1;     // number of reads, 0 = until stopped
-    bool clear = false;      // clear the terminal before each output
+    bool clear = false;      // clear the terminal before each output (text only)
+    OutputFormat format = OutputFormat::Text;
+    std::string measurement = "mbprint";   // influx measurement name
 };
 
 // Waits until the given time; returns false if the program should stop.

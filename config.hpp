@@ -25,6 +25,8 @@ public:
     int retries = 0;         // -r: retries after an error without a device answer
     bool useErrorText = false;
     std::string errorText;   // -e: text shown for values that could not be read
+    std::string output = "text";          // -o: text, csv, json, influx
+    std::string measurement = "mbprint";  // -m: influx measurement
     int intervalMs = 0;      // -t: time between reads
     long iterations = 1;     // -n: number of reads, 0 = until stopped
     bool clear = false;      // -c: clear the terminal before each output

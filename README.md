@@ -35,6 +35,8 @@ Options:<br>
  -t [ms]               read continuously every ms milliseconds (until Ctrl+C)<br>
  -n [count]            number of reads (default 1, or unlimited with -t)<br>
  -c                    clear the terminal before each output (like watch)<br>
+ -o [format]           output: text (default), csv, json, influx<br>
+ -m [name]             influx measurement name (default mbprint)<br>
  -h                    help<br>
 
 ### Pattern string
@@ -70,6 +72,7 @@ Examples of values:
 **mbprint -d1 -i/dev/ttyS0 -b115200 "Some hex value {%08x:a16} and float {%f:a100}"**<br>
 **mbprint -i192.168.1.10 -p502 "Temperature {%.1f:a0}"**<br>
 **mbprint -i192.168.1.10 -t1000 -c "Power {%d:e10} W"**<br>
+**mbprint -i192.168.1.10 -t5000 -o csv "{temp=%.1f:e10*0.1} {power=%d:a20}" >> log.csv**<br>
 **mbprint -i/dev/ttyUSB0 -b19200 -s8E1 -d3 -T300 -r2 -e--- "U={%.1f:e0/10} V"**<br>
 
 ## Reading registers in one request
@@ -94,4 +97,28 @@ each attempt. Modbus exceptions sent by the device are not retried.
 By default a failed read stops the output; with `-e TEXT` the values that could
 not be read are shown as TEXT, the rest of the line is printed, the error goes
 to stderr and the exit code is 1.
+
+## Output formats
+`-o` selects how each read is printed. `text` prints the pattern with the values
+filled in. The other formats use only the placeholders (literal text is ignored),
+one line per read, with the time of the read:
+
+```
+$ mbprint -i10.0.0.5 -o csv "{temp=%.1f:e10*0.1+1000} {name=%s:e16#4} {alarm=%d:e11.3}"
+time,temp,name,alarm
+2026-12-19T03:02:01.160+01:00,1025.0,mbprint,1
+
+$ mbprint ... -o json "..."
+{"time":"2026-12-19T03:02:01.364+01:00","temp":1025.0,"name":"mbprint","alarm":1}
+
+$ mbprint ... -o influx -m boiler "..."
+boiler temp=1025.0,name="mbprint",alarm=1i 1797649321568532330
+```
+
+Values are named with `name=` in the placeholder; unnamed ones get a name from the
+area and address: `hr16` (holding register 16), `ir5`, `co3`, `di2`, `hr5_3`
+(bit 3 of register 5). A placeholder repeated in the pattern is one field.
+The csv header is printed once. With `-e`, values that could not be read are empty
+in csv, `null` in json and left out in influx. In influx, integer formats
+(`%d %i %u`) are written as integers, other numbers as floats and the rest as strings.
 
