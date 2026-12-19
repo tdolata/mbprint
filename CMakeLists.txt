@@ -38,7 +38,11 @@ target_include_directories(mbprint SYSTEM PRIVATE ${MODBUS_INCLUDE_DIRS})
 target_link_libraries(mbprint PRIVATE mbprint_core ${MODBUS_LDFLAGS})
 target_link_libraries(mbprint PRIVATE optimized -s)
 
+# Manual page with the project version filled in
+configure_file(doc/mbprint.1.in ${CMAKE_CURRENT_BINARY_DIR}/mbprint.1 @ONLY)
+
 install(TARGETS mbprint RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/mbprint.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 install(FILES README.md LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 if(MBPRINT_BUILD_TESTS)

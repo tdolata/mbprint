@@ -50,7 +50,7 @@ TEST(config_continuous) {
 }
 
 TEST(config_serial_and_retries) {
-    Config c = Parse({"mbprint", "-i/dev/ttyUSB0", "-s8e2", "-T250", "-r3", "-e", "n/a", "x"});
+    Config c = Parse({"mbprint", "-i/dev/ttyUSB0", "-d1", "-s8e2", "-T250", "-r3", "-e", "n/a", "x"});
     CHECK(c.rtu);
     CHECK_EQ(c.dataBits, 8);
     CHECK_EQ(c.parity, 'E');
