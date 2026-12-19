@@ -23,6 +23,7 @@ add_library(mbprint_core STATIC
     config.cpp
     batch.cpp
     format.cpp
+    loop.cpp
     pattern.cpp
     poll.cpp
 )

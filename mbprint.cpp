@@ -1,10 +1,33 @@
 #include "config.hpp"
 #include "connect.hpp"
+#include "loop.hpp"
 #include "poll.hpp"
+#include <cerrno>
+#include <csignal>
+#include <ctime>
 #include <exception>
 #include <iostream>
 
 using namespace std;
+
+static volatile sig_atomic_t stopRequested = 0;
+
+static void OnSignal(int) { stopRequested = 1; }
+
+// Sleeps until `until`; returns false as soon as Ctrl+C / SIGTERM arrives.
+static bool SleepUntilOrSignal(chrono::steady_clock::time_point until) {
+    // steady_clock is CLOCK_MONOTONIC on Linux
+    const auto ns = chrono::duration_cast<chrono::nanoseconds>(until.time_since_epoch()).count();
+    timespec ts;
+    ts.tv_sec = ns / 1000000000;
+    ts.tv_nsec = ns % 1000000000;
+    while (!stopRequested) {
+        int rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr);
+        if (rc == 0) return !stopRequested;
+        if (rc != EINTR) return false;
+    }
+    return false;
+}
 
 int main(int argc, char **argv) {
     try {
@@ -12,11 +35,18 @@ int main(int argc, char **argv) {
         Poll poll(config.Pattern, config.maxGap);   // validate the pattern before connecting
         Connection connection(config);
 
-        cout << poll.Render(connection) << endl;
+        struct sigaction sa = {};
+        sa.sa_handler = OnSignal;   // no SA_RESTART: interrupt the sleep
+        sigaction(SIGINT, &sa, nullptr);
+        sigaction(SIGTERM, &sa, nullptr);
+
+        LoopOptions opt;
+        opt.intervalMs = config.intervalMs;
+        opt.iterations = config.iterations;
+        opt.clear = config.clear;
+        return RunLoop(poll, connection, opt, cout, cerr, SleepUntilOrSignal);
     } catch (const exception &e) {
         cerr << "mbprint: " << e.what() << endl;
         return 1;
     }
-
-    return 0;
 }

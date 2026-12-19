@@ -22,6 +22,9 @@ public:
     ~Connection() override;
 
     void Read(int index, int count, uint16_t *buf) override;
+
+    // Closes and reopens the connection.
+    void Recover() override;
 };
 
 #endif

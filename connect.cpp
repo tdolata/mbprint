@@ -36,6 +36,14 @@ void Connection::Read(int index, int count, uint16_t *buf) {
     throw ModbusError(where + modbus_strerror(err), exception, err == EMBXILADD);
 }
 
+void Connection::Recover() {
+    modbus_close(mb);
+    if (modbus_connect(mb) == -1 && verbose)
+        cerr << "reconnect failed: " << modbus_strerror(errno) << endl;
+    else if (verbose)
+        cerr << "reconnected" << endl;
+}
+
 Connection::Connection(const Config &cfg) : verbose(cfg.verbose) {
     if (cfg.rtu) {
         mb = modbus_new_rtu(cfg.interface.c_str(), cfg.baud, 'N', 8, 1);

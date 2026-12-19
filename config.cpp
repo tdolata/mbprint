@@ -16,6 +16,8 @@ ostream &operator<<(ostream &os, const Config &cfg) {
     os << "Interface:" << cfg.interface << endl;
     os << "TCP Port:" << cfg.port << endl;
     os << "Max gap:" << cfg.maxGap << endl;
+    os << "Interval:" << cfg.intervalMs << " ms" << endl;
+    os << "Iterations:" << cfg.iterations << endl;
     return os;
 }
 
@@ -29,6 +31,9 @@ static void Help(ostream &os) {
     os << " -g [registers]        max unused registers read to join placeholders into" << endl;
     os << "                       one request (default 125, 0 = only adjacent)" << endl;
     os << " -v                    print modbus requests to stderr" << endl;
+    os << " -t [ms]               read continuously every ms milliseconds (until Ctrl+C)" << endl;
+    os << " -n [count]            number of reads (default 1, or unlimited with -t)" << endl;
+    os << " -c                    clear the terminal before each output (like watch)" << endl;
     os << " -h                    help" << endl;
     os << "Pattern string:" << endl;
     os << " {[:fmt:]:[a-f][:index:]} <=> {[display format]:[byte order][index]}" << endl;
@@ -49,6 +54,7 @@ static void Help(ostream &os) {
     os << "Example:" << endl;
     os << " mbprint -d1 -i/dev/ttyS0 -b115200 \"Some hex value {%08x:a16} and float {%f:a100}\"" << endl;
     os << " mbprint -i192.168.1.10 -p502 \"Temperature {%.1f:a0}\"" << endl;
+    os << " mbprint -i192.168.1.10 -t1000 -c \"Power {%d:e10} W\"" << endl;
 }
 
 static int ParseInt(const char *arg, char opt, long min, long max) {
@@ -65,8 +71,9 @@ static int ParseInt(const char *arg, char opt, long min, long max) {
 Config::Config(int argc, char **argv) {
     int opt;
     bool portSet = false;
+    bool iterationsSet = false;
 
-    while ((opt = getopt(argc, argv, "i:p:b:d:g:vh")) != -1) {
+    while ((opt = getopt(argc, argv, "i:p:b:d:g:vt:n:ch")) != -1) {
         switch (opt) {
             case 'i':
                 interface = optarg;
@@ -86,6 +93,16 @@ Config::Config(int argc, char **argv) {
                 break;
             case 'v':
                 verbose = true;
+                break;
+            case 't':
+                intervalMs = ParseInt(optarg, 't', 1, 86400000);
+                break;
+            case 'n':
+                iterations = ParseInt(optarg, 'n', 0, INT_MAX);
+                iterationsSet = true;
+                break;
+            case 'c':
+                clear = true;
                 break;
             case 'h':
                 Help(cout);
@@ -108,6 +125,8 @@ Config::Config(int argc, char **argv) {
         cerr << "Missing interface (-i serial device or ip address)" << endl;
         exit(EXIT_FAILURE);
     }
+
+    if (!iterationsSet && intervalMs > 0) iterations = 0;
 
     // A path (e.g. /dev/ttyS0) means a serial line, anything else is a TCP host.
     rtu = interface.front() == '/' && !portSet;

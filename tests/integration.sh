@@ -74,4 +74,21 @@ expect "values after split" "4660 30" 0 "{%d:e0} {%d:e30}"
 expect "verbose" "read index:0 count:11
 4660 10" 0 -v "{%d:e0} {%d:e10}"
 
+expect "continuous -n3" "4660
+4660
+4660" 0 -t20 -n3 "{%d:e0}"
+
+START=$(date +%s%N)
+"$MBPRINT" -i127.0.0.1 -p"$PORT" -t100 "{%d:e0}" > "$WORK/cont.out" 2>&1 &
+PID=$!
+sleep 0.35
+kill -INT $PID
+wait $PID; RC=$?
+LINES=$(wc -l < "$WORK/cont.out")
+if [ "$RC" == 0 ] && [ "$LINES" -ge 3 ] && [ "$LINES" -le 5 ]; then
+    echo "[  OK  ] continuous until Ctrl+C ($LINES lines)"
+else
+    echo "[ FAIL ] continuous until Ctrl+C: rc=$RC lines=$LINES"; cat "$WORK/cont.out"; FAILED=1
+fi
+
 exit $FAILED

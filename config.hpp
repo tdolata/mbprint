@@ -18,6 +18,9 @@ public:
     bool rtu = false;        // true = serial (RTU), false = TCP
     int maxGap = 125;        // unused registers allowed inside one request
     bool verbose = false;    // print modbus requests to stderr
+    int intervalMs = 0;      // -t: time between reads
+    long iterations = 1;     // -n: number of reads, 0 = until stopped
+    bool clear = false;      // -c: clear the terminal before each output
 
     friend std::ostream &operator<<(std::ostream &os, const Config &cfg);
 };

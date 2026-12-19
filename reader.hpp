@@ -25,6 +25,10 @@ public:
     // Reads `count` registers starting at `index` into `buf` (raw values,
     // high byte first). Throws ModbusError on failure.
     virtual void Read(int index, int count, uint16_t *buf) = 0;
+
+    // Called after a read failed without a valid answer (timeout, broken
+    // connection...), before the next attempt.
+    virtual void Recover() {}
 };
 
 #endif

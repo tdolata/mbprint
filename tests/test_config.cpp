@@ -37,3 +37,14 @@ TEST(config_tcp_with_unit_id) {
     CHECK_EQ(c.port, 1502);
     CHECK_EQ(c.modbusid, 3);
 }
+
+TEST(config_continuous) {
+    Config c = Parse({"mbprint", "-i10.0.0.1", "-t500", "x"});
+    CHECK_EQ(c.intervalMs, 500);
+    CHECK_EQ(c.iterations, 0L);
+    Config d = Parse({"mbprint", "-i10.0.0.1", "-t500", "-n3", "-c", "x"});
+    CHECK_EQ(d.iterations, 3L);
+    CHECK(d.clear);
+    Config e = Parse({"mbprint", "-i10.0.0.1", "x"});
+    CHECK_EQ(e.iterations, 1L);
+}
