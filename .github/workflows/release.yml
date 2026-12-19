@@ -1,0 +1,81 @@
+name: release
+
+# Pushing a tag vX.Y.Z builds mbprint, runs all tests, makes the .deb and
+# .tar.gz packages and publishes them as a GitHub release.
+# The tag must match the version in CMakeLists.txt. The release text is
+# doc/release-notes/vX.Y.Z.md if it exists, otherwise GitHub generates it.
+# If the release already exists, only its files are replaced.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    # The binary needs the glibc of the build system (2.38 here): keep this in
+    # sync with the requirements in the release notes.
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libmodbus-dev python3 mandoc groff-base dpkg-dev
+
+      - name: Check the version
+        run: |
+          VERSION=$(sed -n 's/^project(mbprint VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG does not match the version $VERSION in CMakeLists.txt"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package
+        run: packaging/make-packages.sh build dist
+
+      - name: Check the packages
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          sudo apt-get install -y "./dist/mbprint_${VERSION}_amd64.deb"
+          mbprint -h | head -1
+          test -f /usr/share/man/man1/mbprint.1.gz
+          sudo apt-get remove -y mbprint
+          tar -xzf "dist/mbprint-${VERSION}-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/mbprint-${VERSION}-linux-x86_64/mbprint" -h | head -1
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG exists: replacing its files"
+            gh release upload "$TAG" dist/* --clobber
+          else
+            NOTES=(--generate-notes)
+            if [ -f "doc/release-notes/$TAG.md" ]; then NOTES=(--notes-file "doc/release-notes/$TAG.md"); fi
+            gh release create "$TAG" dist/* --verify-tag --title "mbprint $VERSION" "${NOTES[@]}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mbprint-${{ github.ref_name }}
+          path: dist/*
