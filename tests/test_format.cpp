@@ -8,7 +8,7 @@ TEST(register_count) {
     CHECK_EQ(RegisterCount('d'), 2);
     CHECK_EQ(RegisterCount('e'), 1);
     CHECK_EQ(RegisterCount('f'), 1);
-    CHECK_THROWS(RegisterCount('g'));
+    CHECK_THROWS(RegisterCount('k'));
 }
 
 TEST(decode_byte_orders) {
@@ -57,8 +57,11 @@ TEST(format_float) {
     CHECK_EQ(Format(0x3FC00000, 32, "%g"), string("1.5"));
 }
 
-TEST(format_float_needs_32_bits) {
-    CHECK_THROWS(Format(0x3FC0, 16, "%f"));
+TEST(format_float_on_16_bits_is_the_integer) {
+    CHECK_EQ(Format(0xFFFF, 16, "%.1f"), string("-1.0"));
+    ValueSpec s;
+    s.type = 'f';
+    CHECK_THROWS(FormatValue(0x3FC0, s, "%f"));
 }
 
 TEST(format_binary) {
@@ -79,11 +82,4 @@ TEST(format_rejects_unsafe_or_invalid) {
     CHECK_THROWS(Format(0, 16, "%"));
     CHECK_THROWS(Format(0, 16, "x"));
     CHECK_THROWS(Format(0, 16, "%*d"));
-}
-
-TEST(validate_format) {
-    ValidateFormat("%d", 16);
-    ValidateFormat("%f", 32);
-    CHECK_THROWS(ValidateFormat("%f", 16));
-    CHECK_THROWS(ValidateFormat("%s", 32));
 }

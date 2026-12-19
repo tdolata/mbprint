@@ -29,15 +29,17 @@ TEST(parse_without_placeholders) {
 }
 
 TEST(parse_braces_do_not_leak_into_format) {
-    auto items = ParsePattern("{%x} {%d:e2}");
-    CHECK_EQ(items.size(), (size_t)2);
-    CHECK_EQ(items[0].text, string("{%x} "));
+    auto items = ParsePattern("{x} {%d:e2} {}");
+    CHECK_EQ(items.size(), (size_t)3);
+    CHECK_EQ(items[0].text, string("{x} "));
     CHECK_EQ(items[1].format, string("%d"));
+    CHECK_THROWS(ParsePattern("{%x} {%d:e2}"));   // broken placeholder is reported
 }
 
 TEST(parse_validates) {
-    CHECK_THROWS(ParsePattern("{%s:e0}"));
-    CHECK_THROWS(ParsePattern("{%f:e0}"));          // float on 16 bits
+    CHECK_THROWS(ParsePattern("{%p:e0}"));
+    CHECK_THROWS(ParsePattern("{%f:ef0}"));         // IEEE float on 16 bits
+    CHECK_THROWS(ParsePattern("{%d:e5*x}"));        // invalid scaling
     CHECK_THROWS(ParsePattern("{%d:a65535}"));      // needs register 65536
     CHECK_THROWS(ParsePattern("{%d:e99999999999}"));
     ParsePattern("{%d:e65535}");

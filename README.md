@@ -33,26 +33,37 @@ Options:<br>
  -c                    clear the terminal before each output (like watch)<br>
  -h                    help<br>
 
-Pattern string:<br>
- {[:fmt:]:[a-f][:index:]} <=> {[display format]:[byte order][index]}<br>
+### Pattern string
+```
+{[name=]FORMAT:[ORDER][TYPE]INDEX[.BIT][#COUNT][SCALE][@AREA]}
+```
+The original short form `{FORMAT:ORDERINDEX}` (e.g. `{%08x:a16}`) still works.
 
-Display format:<br>
- like printf function: %d %i %u %o %x %X %c %f %F %e %E %g %G %a %A<br>
- flags, width and precision are allowed, e.g. %08x, %+.2f<br>
- there is a special switch %b used to display a binary format<br>
- float formats require a 32-bit byte order (a-d)<br>
-Byte order in modbus frame (A - most significant byte):<br>
- a     - ABCD<br>
- b     - BADC<br>
- c     - CDAB<br>
- d     - DCBA<br>
- e     - AB<br>
- f     - BA<br>
-Index:<br>
- modbus register index count from 0<br>
+| Part | Meaning |
+|------|---------|
+| `name=` | optional name of the value (used by structured outputs) |
+| `FORMAT` | like printf: `%d %i %u %o %x %X %c %f %F %e %E %g %G %a %A` with flags, width and precision (`%08x`, `%+.2f`); `%b` binary; `%s` text (2 characters per register) |
+| `ORDER` | byte order in the modbus frame, A = most significant byte (default `e`):<br>`a` ABCD, `b` BADC, `c` CDAB, `d` DCBA – 32 bit, 2 registers<br>`e` AB, `f` BA – 16 bit, 1 register<br>`g` ABCDEFGH, `h` BADCFEHG, `i` GHEFCDAB, `j` HGFEDCBA – 64 bit, 4 registers |
+| `TYPE` | `s` signed, `u` unsigned, `f` IEEE float / double (32/64 bit). Default from the format: `%d %i` → signed, float formats → `f` for 32/64 bit and signed integer for 16 bit, others → unsigned |
+| `INDEX` | register or bit address, counted from 0 |
+| `.BIT` | only this bit of the value (0 = least significant), e.g. `{%d:e5.3}` |
+| `#COUNT` | number of registers of a `%s` text, e.g. `{%s:e100#8}` (16 characters); `f` swaps the 2 characters of each register |
+| `SCALE` | `value [*k \| /k] [+o \| -o]`, e.g. `{%.1f:e20*0.1+1000}`, `{%d:e3/10-40}` |
+| `@AREA` | `h` holding registers (default), `i` input registers, `c` coils, `d` discrete inputs; coils and discrete inputs take no ORDER: `{%d:7@c}` |
 
-Example:<br>
-**mbprint -d1 -i/dev/ttyS0 -b115200 "Some hex value {%08x:a16} and float {%f:a100}"**<br><br>
+Examples of values:
+- `{%.2f:a100}` – 32-bit float, ABCD
+- `{%f:gf0}` – 64-bit double, ABCDEFGH
+- `{%lld:i8}` – 64-bit signed integer, word-swapped
+- `{%.1f:e20*0.1+1000}` – 16-bit signed register × 0.1 + 1000
+- `{%u:eu20}` – the same register as unsigned
+- `{%d:e5.15}` – bit 15 of register 5
+- `{%-16s:e100#8}` – 16-character text from registers 100–107
+- `{%d:30@i}`, `{%d:7@c}`, `{%d:2@d}` – input register, coil, discrete input
+
+### Command line examples
+
+**mbprint -d1 -i/dev/ttyS0 -b115200 "Some hex value {%08x:a16} and float {%f:a100}"**<br>
 **mbprint -i192.168.1.10 -p502 "Temperature {%.1f:a0}"**<br>
 **mbprint -i192.168.1.10 -t1000 -c "Power {%d:e10} W"**<br>
 

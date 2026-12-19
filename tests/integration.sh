@@ -50,7 +50,7 @@ expect "signed and float" "-1 -2 4294967294 1.50" 0 "{%d:e2} {%d:a6} {%u:a6} {%.
 expect "binary" "0001001000110100" 0 "{%b:e0}"
 expect "repeated placeholder" "1234 1234" 0 "{%04x:e0} {%04x:e0}"
 expect "unit id over tcp" "-1" 0 -d1 "{%d:e2}"
-expect "invalid format" "mbprint: unsupported display format: '%s' in {%s:e0}" 1 "{%s:e0}"
+expect "invalid format" "mbprint: unsupported display format: '%p' in {%p:e0}" 1 "{%p:e0}"
 expect "illegal address" "mbprint: modbus_read_registers index:25 count:1: Illegal data address" 1 "{%d:e25}"
 
 # expect_requests NAME EXPECTED_REQUEST_LOG [mbprint args...]
@@ -72,7 +72,7 @@ expect_requests "gap 0" "0 1;6 2;10 1;" -g0 "{%d:e0} {%d:a6} {%d:e10}"
 expect_requests "split on illegal address" "0 31;0 1;30 1;" "{%d:e0} {%d:e30}"
 expect "values after split" "4660 30" 0 "{%d:e0} {%d:e30}"
 expect "verbose" "read index:0 count:11
-4660 10" 0 -v "{%d:e0} {%d:e10}"
+4660 250" 0 -v "{%d:e0} {%d:e10}"
 
 expect "continuous -n3" "4660
 4660
@@ -90,5 +90,10 @@ if [ "$RC" == 0 ] && [ "$LINES" -ge 3 ] && [ "$LINES" -le 5 ]; then
 else
     echo "[ FAIL ] continuous until Ctrl+C: rc=$RC lines=$LINES"; cat "$WORK/cont.out"; FAILED=1
 fi
+
+expect "64-bit, scaling, bit, text" "123456789abcdef 1025.0 1 mbprint" 0 \
+    "{%llx:g12} {%.1f:e10*0.1+1000} {%d:e11.3} {%s:e16#4}"
+expect "input registers, coils, discrete inputs" "100 101 1 0 1" 0 "{%d:0@i} {%d:1@i} {%d:3@c} {%d:4@c} {%d:5@d}"
+expect_requests "one request per area" "0 12;0 2;3 2;5 1;" "{%d:0@i} {%d:1@i} {%d:3@c} {%d:4@c} {%d:5@d} {%d:e0} {%d:e11}"
 
 exit $FAILED

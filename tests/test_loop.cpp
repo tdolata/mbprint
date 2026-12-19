@@ -14,11 +14,11 @@ public:
     vector<int> failOn;          // 1-based read numbers that fail
     bool failAsException = false;
 
-    void Read(int index, int count, uint16_t *buf) override {
+    void Read(Area area, int index, int count, uint16_t *buf) override {
         reads++;
         for (int f : failOn)
             if (f == reads) throw ModbusError("Connection timed out", failAsException, false);
-        FakeReader::Read(index, count, buf);
+        FakeReader::Read(area, index, count, buf);
         regs[0]++;
     }
     void Recover() override { recovers++; }

@@ -1,11 +1,12 @@
 #ifndef _READER_HPP_
 #define _READER_HPP_
 
+#include "format.hpp"
 #include <cstdint>
 #include <stdexcept>
 #include <string>
 
-// Error while reading registers.
+// Error while reading from the device.
 class ModbusError : public std::runtime_error {
 public:
     // exception:       the device answered with a modbus exception
@@ -17,14 +18,14 @@ public:
     bool illegalAddress;
 };
 
-// Source of holding registers (a real modbus connection or a test double).
+// Source of modbus data (a real connection or a test double).
 class RegisterReader {
 public:
     virtual ~RegisterReader() = default;
 
-    // Reads `count` registers starting at `index` into `buf` (raw values,
-    // high byte first). Throws ModbusError on failure.
-    virtual void Read(int index, int count, uint16_t *buf) = 0;
+    // Reads `count` registers (raw values, high byte first) or bits (0/1)
+    // of `area` starting at `index` into `buf`. Throws ModbusError on failure.
+    virtual void Read(Area area, int index, int count, uint16_t *buf) = 0;
 
     // Called after a read failed without a valid answer (timeout, broken
     // connection...), before the next attempt.
