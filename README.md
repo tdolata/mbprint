@@ -3,18 +3,20 @@ An application that displays Modbus registers in a similar way to printf.
 
 mbprint [opt] "pattern string"<br>
 Options:<br>
- -i [serial|ip]        serial device or ip address<br>
- -p [tcp port]         tcp port<br>
- -b [baud]             baud rate<br>
- -d [modbus id]        modbus slave address<br>
+ -i [serial|ip]        serial device (path starting with '/') or ip address<br>
+ -p [tcp port]         tcp port (default 502)<br>
+ -b [baud]             baud rate (default 9600)<br>
+ -d [modbus id]        modbus slave address / unit id (RTU and TCP)<br>
  -h                    help<br>
 
 Pattern string:<br>
- {[:fmt:]:[a-f][:index:]} <=> {[display format]:[byte order][index]]<br>
+ {[:fmt:]:[a-f][:index:]} <=> {[display format]:[byte order][index]}<br>
 
 Display format:<br>
- like printf function<br>
- is a special switch %b used to display a binary format<br>
+ like printf function: %d %i %u %o %x %X %c %f %F %e %E %g %G %a %A<br>
+ flags, width and precision are allowed, e.g. %08x, %+.2f<br>
+ there is a special switch %b used to display a binary format<br>
+ float formats require a 32-bit byte order (a-d)<br>
 Byte order in modbus frame (A - most significant byte):<br>
  a     - ABCD<br>
  b     - BADC<br>
@@ -26,4 +28,5 @@ Index:<br>
  modbus register index count from 0<br>
 
 Example:<br>
-**mbprint -d1 -i/dev/ttyS0 -b115200 "Some hex value {%08x:a16} and float {%f:a100}"**<br>
+**mbprint -d1 -i/dev/ttyS0 -b115200 "Some hex value {%08x:a16} and float {%f:a100}"**<br><br>
+**mbprint -i192.168.1.10 -p502 "Temperature {%.1f:a0}"**<br>

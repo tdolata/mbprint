@@ -1,46 +1,30 @@
 #include "poll.hpp"
 #include <iostream>
-#include <regex>
+#include <map>
 
 using namespace std;
 
-//std::regex Poll::R("\\{([xsufb])([a-f])(\\d+)\\}");
-
-std::regex Poll::R("\\{(\\%[^\\:]+)\\:([a-f])(\\d+)\\}");
-
-string &Poll::Replace(string &str, const string &find, const string &rep) {
-    size_t pos = str.find(find);
-    return str.replace(pos, find.length(), rep);
-    //return str.erase(pos, find.length()).insert(pos, rep);
-}
-
-string Poll::GetValue(const string &en, Connection &conn) {
-    cmatch m;
-
-    regex_search(en.c_str(), m, R);
-
-    string format = m.str(1);
-    char order = m.str(2).front();
-    int index = stoi(m.str(3));//  strtol(m.str(3), NULL, 10);
-
-    //cout << "format:" << format << " order:" << order << " index:" << index << endl;
-    return conn.Read(index, format, order);
-}
+// {format:orderINDEX}, e.g. {%08x:a16}
+const regex Poll::R("\\{(%[^:{}]+):([a-f])(\\d+)\\}");
 
 void Poll::Loop(Connection &conn) {
-    string s(Pattern);
-    regex_token_iterator<string::iterator> rend;
+    string out;
+    map<string, string> cache;   // the same placeholder is read only once
+    auto last = Pattern.cbegin();
 
-    map<string,string> toreplace;
+    for (sregex_iterator it(Pattern.cbegin(), Pattern.cend(), R), end; it != end; ++it) {
+        const smatch &m = *it;
+        out.append(last, m[0].first);
 
-    for (regex_token_iterator<string::iterator> a(s.begin(), s.end(), R); a != rend; a++) {
-        string val = GetValue(*a, conn);
-        toreplace[*a] = val;
+        auto c = cache.find(m.str(0));
+        if (c == cache.end()) {
+            int index = stoi(m.str(3));
+            c = cache.emplace(m.str(0), conn.Read(index, m.str(1), m.str(2).front())).first;
+        }
+        out += c->second;
+        last = m[0].second;
     }
+    out.append(last, Pattern.cend());
 
-    for(auto &m : toreplace) {
-        Replace(s, m.first, m.second);
-    }
-
-    cout << s << endl;
+    cout << out << endl;
 }

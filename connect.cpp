@@ -1,9 +1,9 @@
 #include "connect.hpp"
-#include <system_error>
-#include <iostream>
-#include <byteswap.h>
-#include <sstream>
+#include <cerrno>
+#include <cstdio>
 #include <cstring>
+#include <regex>
+#include <stdexcept>
 
 using namespace std;
 
@@ -13,126 +13,96 @@ Connection::~Connection() {
     modbus_free(mb);
 }
 
-int Connection::Read(int index, int count, uint16_t *buf) {
-    int res = modbus_read_registers(mb, index, count, buf);
-    //w odczytanej tablicy bajty są w kolejności ba, czyli biblioteka odwraca bajty, my przywracamy stan pierwotny z ramki mobbus
-    for(int i=0; i<count; i++) buf[i] = bswap_16(buf[i]);
-    return res;
+void Connection::Fail(const string &what) {
+    string msg = what + ": " + modbus_strerror(errno);
+    if (mb) {
+        modbus_free(mb);
+        mb = nullptr;
+    }
+    throw runtime_error(msg);
 }
 
-/*
--a abcd
--b badc
--c cdab
--d dcba
-
--e ab
--f ba
-*/
-
-/*
-{[xsufb][a-f][:index:]}
-x - hex
-s - signed
-u - unsigned
-f - float
-b - binary
-*/
+void Connection::Read(int index, int count, uint16_t *buf) {
+    if (index < 0 || index + count > 0x10000)
+        throw runtime_error("register index out of range: " + to_string(index));
+    int res = modbus_read_registers(mb, index, count, buf);
+    if (res != count)
+        throw runtime_error("modbus_read_registers index:" + to_string(index) + ": " +
+                            (res == -1 ? modbus_strerror(errno) : "short read"));
+}
 
 string Connection::Read(int index, const string &format, char order) {
-    Result_t result;
-    result.u64 = 0;
-    int bits;
-    int res;
+    uint16_t regs[2] = {0, 0};
+    const int count = (order >= 'a' && order <= 'd') ? 2 : 1;
 
+    if (order < 'a' || order > 'f')
+        throw runtime_error(string("unknown byte order: ") + order);
+
+    Read(index, count, regs);
+
+    // Bytes exactly as they appear in the modbus frame (independent of host endianness).
+    const uint32_t f0 = regs[0] >> 8, f1 = regs[0] & 0xff, f2 = regs[1] >> 8, f3 = regs[1] & 0xff;
+
+    uint32_t value;
     switch (order) {
-        case 'a' ... 'd':
-            res = Read(index, 2, result.b16);
-            bits = 32;
-            break;
-        case 'e' ... 'f':
-            res = Read(index, 1, result.b16);
-            bits = 16;
-            break;
-        default:
-            throw system_error(errno, iostream_category(), "unknown byte order");
-    }
-    if (res == -1) {
-        cerr << "modbus_read_registers index:" << index << endl;
-        throw system_error(errno, iostream_category(), modbus_strerror(errno));
+        case 'a': value = f0 << 24 | f1 << 16 | f2 << 8 | f3; break;  // ABCD
+        case 'b': value = f1 << 24 | f0 << 16 | f3 << 8 | f2; break;  // BADC
+        case 'c': value = f2 << 24 | f3 << 16 | f0 << 8 | f1; break;  // CDAB
+        case 'd': value = f3 << 24 | f2 << 16 | f1 << 8 | f0; break;  // DCBA
+        case 'e': value = f0 << 8 | f1; break;                        // AB
+        default:  value = f1 << 8 | f0; break;                        // BA
     }
 
-    switch (order) {
-        case 'a':   //abcd
-            result.u32 = bswap_32(result.u32);
-            break;
-        case 'b':   //badc
-        {
-            uint16_t temp = result.b16[0];
-            result.b16[0] = result.b16[1];
-            result.b16[1] = temp;
-        }
-            break;
-        case 'c':   //cdab
-            result.b16[0] = bswap_16(result.b16[0]);
-            result.b16[1] = bswap_16(result.b16[1]);
-            break;
-        case 'd':   //dcba
-            break;
-        case 'e':   //ab
-            result.b16[0] = bswap_16(result.b16[0]);
-            break;
-        case 'f':   //ba
-        default:
-            break;
-    }
+    return Format(value, count * 16, format);
+}
 
-    //cout << "format:" << format << " index:" << index << " val:" << result.u64 << endl;
-
+string Connection::Format(uint32_t value, int bits, const string &format) {
     if (format == "%b") {
-        stringstream ss;
-        auto mask = (uint32_t)(1ULL << (bits - 1));
-        for (int i = 0; i < bits; i++, mask >>= 1) {
-            ss << ((result.u32 & mask) ? '1' : '0');
-        }
-        return ss.str();
+        string s;
+        for (int i = bits - 1; i >= 0; i--) s += ((value >> i) & 1) ? '1' : '0';
+        return s;
     }
 
+    // %[flags][width][.precision][length]conversion -- exactly one conversion, nothing else.
+    static const regex spec("^%([-+ #0]*[0-9]*(?:\\.[0-9]*)?)(?:hh|h|ll|l|L|q|j|z|t)?([diouxXcfFeEgGaA])$");
+    smatch m;
+    if (!regex_match(format, m, spec))
+        throw runtime_error("unsupported display format: '" + format + "'");
+
+    const string flags = m.str(1);
+    const char conv = m.str(2).front();
     char sbuf[256];
 
-    if(strpbrk(format.c_str(), "fFeEaA")) {
-        double a = result.f;
-        snprintf(sbuf, sizeof(sbuf) - 1, format.c_str(), a);
-    }
-    else {
-        snprintf(sbuf, sizeof(sbuf) - 1, format.c_str(), result.u64);
+    if (strchr("fFeEgGaA", conv)) {
+        if (bits != 32)
+            throw runtime_error("float format '" + format + "' requires 32-bit byte order (a-d)");
+        float fl;
+        memcpy(&fl, &value, sizeof(fl));
+        snprintf(sbuf, sizeof(sbuf), ("%" + flags + conv).c_str(), (double)fl);
+    } else if (conv == 'd' || conv == 'i') {
+        long long sv = bits == 16 ? (long long)(int16_t)value : (long long)(int32_t)value;
+        snprintf(sbuf, sizeof(sbuf), ("%" + flags + "ll" + conv).c_str(), sv);
+    } else if (conv == 'c') {
+        snprintf(sbuf, sizeof(sbuf), ("%" + flags + conv).c_str(), (int)(value & 0xff));
+    } else {
+        snprintf(sbuf, sizeof(sbuf), ("%" + flags + "ll" + conv).c_str(), (unsigned long long)value);
     }
 
     return string(sbuf);
 }
 
 Connection::Connection(const Config &cfg) {
-    if (cfg.modbusid != -1) {                    //tryb serial
+    if (cfg.rtu) {
         mb = modbus_new_rtu(cfg.interface.c_str(), cfg.baud, 'N', 8, 1);
-        if (mb == NULL) {
-            fprintf(stderr, "Unable to create the libmodbus context\n");
-            throw system_error(errno, iostream_category(), modbus_strerror(errno));
-        }
-        if(modbus_set_slave(mb, cfg.modbusid) == -1) {
-            cerr << "modbus_set_slave:" << cfg.modbusid << endl;
-            throw system_error(errno, iostream_category(), modbus_strerror(errno));
-        }
+        if (mb == nullptr) Fail("Unable to create the libmodbus RTU context");
     } else {
         mb = modbus_new_tcp(cfg.interface.c_str(), cfg.port);
-        if (mb == NULL) {
-            fprintf(stderr, "Unable to allocate libmodbus context\n");
-            throw system_error(errno, iostream_category(), modbus_strerror(errno));
-        }
+        if (mb == nullptr) Fail("Unable to create the libmodbus TCP context");
     }
 
-    if (modbus_connect(mb) == -1) {
-        fprintf(stderr, "Connection %s failed: %s\n", cfg.interface.c_str(), modbus_strerror(errno));
-        modbus_free(mb);
-        throw system_error(errno, iostream_category(), modbus_strerror(errno));
-    }
+    if (cfg.modbusid != -1 && modbus_set_slave(mb, cfg.modbusid) == -1)
+        Fail("modbus_set_slave " + to_string(cfg.modbusid));
+
+    if (modbus_connect(mb) == -1)
+        Fail("Connection " + cfg.interface + " failed");
 }

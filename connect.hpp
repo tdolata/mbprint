@@ -5,32 +5,28 @@
 #include <modbus.h>
 #include <string>
 #include "config.hpp"
-#include <string>
-
-typedef union {
-    uint16_t b16[4];
-    uint16_t u16;
-    int16_t s16;
-    uint32_t u32;
-    int32_t s32;
-    uint64_t u64;
-    int64_t s64;
-    float f;
-    double d;
-    uint8_t b8[8];
-} Result_t;
 
 class Connection {
 private:
-    modbus_t *mb = NULL;
+    modbus_t *mb = nullptr;
+
+    [[noreturn]] void Fail(const std::string &what);
+
 public:
-    Connection(const Config &cfg);
+    explicit Connection(const Config &cfg);
+
+    Connection(const Connection &) = delete;
+    Connection &operator=(const Connection &) = delete;
 
     virtual ~Connection();
 
-    int Read(int index, int count, uint16_t *buf);
+    // Reads `count` holding registers; returns them as raw register values.
+    void Read(int index, int count, uint16_t *buf);
 
     std::string Read(int index, const std::string &format, char order);
+
+    // Formats a value of `bits` (16 or 32) bits with a printf-like format.
+    static std::string Format(uint32_t value, int bits, const std::string &format);
 };
 
 #endif

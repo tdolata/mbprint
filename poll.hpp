@@ -8,15 +8,11 @@
 
 class Poll {
 private:
-    static std::regex R;
-
-    static std::string &Replace(std::string &str, const std::string &find, const std::string &rep);
-
-    static std::string GetValue(const std::string &en, Connection &conn);
+    static const std::regex R;
 
     const std::string Pattern;
 public:
-    Poll(Config &cfg) : Pattern(cfg.Pattern) {}
+    explicit Poll(const Config &cfg) : Pattern(cfg.Pattern) {}
 
     void Loop(Connection &conn);
 };

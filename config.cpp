@@ -1,34 +1,16 @@
 #include "config.hpp"
 #include <unistd.h>
 #include <getopt.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <assert.h>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
 #include <iostream>
 
 using namespace std;
 
-/*
--a abcd
--b badc
--c cdab
--d dcba
-
--e ab
--f ba
-*/
-
-/*
-{[xsufb][a-f][:index:]}
-x - hex
-s - signed
-u - unsigned
-f - float
-b - binary
-*/
-
 ostream &operator<<(ostream &os, const Config &cfg) {
     os << "Pattern:" << cfg.Pattern << endl;
+    os << "Mode:" << (cfg.rtu ? "RTU" : "TCP") << endl;
     os << "ModbusID:" << cfg.modbusid << endl;
     os << "Baudrate:" << cfg.baud << endl;
     os << "Interface:" << cfg.interface << endl;
@@ -36,34 +18,49 @@ ostream &operator<<(ostream &os, const Config &cfg) {
     return os;
 }
 
-static void Help() {
-    cout << "mbprint [opt] \"pattern string\"" << endl;
-    cout << "Options:" << endl;
-    cout << " -i [serial|ip]        serial device or ip address" << endl;
-    cout << " -p [tcp port]         tcp port" << endl;
-    cout << " -b [baud]             baud rate" << endl;
-    cout << " -d [modbus id]        modbus slave address" << endl;
-    cout << " -h                    help" << endl;
-    cout << "Pattern string:" << endl;
-    cout << " {[:fmt:]:[a-f][:index:]} <=> {[display format]:[byte order][index]]" << endl;
-    cout << "Display format:" << endl;
-    cout << " like printf function" << endl;
-    cout << " is a special switch %b used to display a binary format" << endl;
-    cout << "Byte order in modbus frame (A - most significant byte):" << endl;
-    cout << " a     - ABCD" << endl;
-    cout << " b     - BADC" << endl;
-    cout << " c     - CDAB" << endl;
-    cout << " d     - DCBA" << endl;
-    cout << " e     - AB" << endl;
-    cout << " f     - BA" << endl;
-    cout << "Index:" << endl;
-    cout << " modbus register index count from 0" << endl;
-    cout << "Example:" << endl;
-    cout << " ./mbprint -i/dev/ttyS0 -b115200 \"Some hex value {%08x:a16} and float {%f:a100}\"" << endl;
+static void Help(ostream &os) {
+    os << "mbprint [opt] \"pattern string\"" << endl;
+    os << "Options:" << endl;
+    os << " -i [serial|ip]        serial device (path starting with '/') or ip address" << endl;
+    os << " -p [tcp port]         tcp port (default 502)" << endl;
+    os << " -b [baud]             baud rate (default 9600)" << endl;
+    os << " -d [modbus id]        modbus slave address / unit id" << endl;
+    os << " -h                    help" << endl;
+    os << "Pattern string:" << endl;
+    os << " {[:fmt:]:[a-f][:index:]} <=> {[display format]:[byte order][index]}" << endl;
+    os << "Display format:" << endl;
+    os << " like printf function: %d %i %u %o %x %X %c %f %F %e %E %g %G %a %A" << endl;
+    os << " flags, width and precision are allowed, e.g. %08x, %+.2f" << endl;
+    os << " there is a special switch %b used to display a binary format" << endl;
+    os << " float formats require a 32-bit byte order (a-d)" << endl;
+    os << "Byte order in modbus frame (A - most significant byte):" << endl;
+    os << " a     - ABCD" << endl;
+    os << " b     - BADC" << endl;
+    os << " c     - CDAB" << endl;
+    os << " d     - DCBA" << endl;
+    os << " e     - AB" << endl;
+    os << " f     - BA" << endl;
+    os << "Index:" << endl;
+    os << " modbus register index count from 0" << endl;
+    os << "Example:" << endl;
+    os << " mbprint -d1 -i/dev/ttyS0 -b115200 \"Some hex value {%08x:a16} and float {%f:a100}\"" << endl;
+    os << " mbprint -i192.168.1.10 -p502 \"Temperature {%.1f:a0}\"" << endl;
+}
+
+static int ParseInt(const char *arg, char opt, long min, long max) {
+    char *end = nullptr;
+    errno = 0;
+    long v = strtol(arg, &end, 10);
+    if (errno != 0 || end == arg || *end != '\0' || v < min || v > max) {
+        cerr << "Invalid value for -" << opt << ": '" << arg << "' (expected " << min << ".." << max << ")" << endl;
+        exit(EXIT_FAILURE);
+    }
+    return (int)v;
 }
 
 Config::Config(int argc, char **argv) {
     int opt;
+    bool portSet = false;
 
     while ((opt = getopt(argc, argv, "i:p:b:d:h")) != -1) {
         switch (opt) {
@@ -71,28 +68,39 @@ Config::Config(int argc, char **argv) {
                 interface = optarg;
                 break;
             case 'p':
-                port = atoi(optarg);
+                port = ParseInt(optarg, 'p', 1, 65535);
+                portSet = true;
                 break;
             case 'b':
-                baud = atoi(optarg);
+                baud = ParseInt(optarg, 'b', 1, INT_MAX);
                 break;
             case 'd':
-                modbusid = atoi(optarg);
+                modbusid = ParseInt(optarg, 'd', 0, 255);
                 break;
             case 'h':
-                Help();
+                Help(cout);
                 exit(0);
             default: /* '?' */
-                Help();
+                Help(cerr);
                 exit(EXIT_FAILURE);
         }
     }
 
-
     if (optind >= argc) {
-        fprintf(stderr, "Expected argument after options\n");
+        cerr << "Expected pattern string after options" << endl;
         exit(EXIT_FAILURE);
     }
+    if (optind + 1 < argc) {
+        cerr << "Too many arguments, expected exactly one pattern string" << endl;
+        exit(EXIT_FAILURE);
+    }
+    if (interface.empty()) {
+        cerr << "Missing interface (-i serial device or ip address)" << endl;
+        exit(EXIT_FAILURE);
+    }
+
+    // A path (e.g. /dev/ttyS0) means a serial line, anything else is a TCP host.
+    rtu = interface.front() == '/' && !portSet;
 
     Pattern = argv[optind];
 }
