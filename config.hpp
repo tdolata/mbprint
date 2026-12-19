@@ -18,6 +18,13 @@ public:
     bool rtu = false;        // true = serial (RTU), false = TCP
     int maxGap = 125;        // unused registers allowed inside one request
     bool verbose = false;    // print modbus requests to stderr
+    char parity = 'N';       // -s 8N1: serial line settings
+    int dataBits = 8;
+    int stopBits = 1;
+    int timeoutMs = 0;       // -T: response timeout, 0 = library default
+    int retries = 0;         // -r: retries after an error without a device answer
+    bool useErrorText = false;
+    std::string errorText;   // -e: text shown for values that could not be read
     int intervalMs = 0;      // -t: time between reads
     long iterations = 1;     // -n: number of reads, 0 = until stopped
     bool clear = false;      // -c: clear the terminal before each output

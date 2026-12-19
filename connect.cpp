@@ -62,7 +62,7 @@ void Connection::Recover() {
 
 Connection::Connection(const Config &cfg) : verbose(cfg.verbose) {
     if (cfg.rtu) {
-        mb = modbus_new_rtu(cfg.interface.c_str(), cfg.baud, 'N', 8, 1);
+        mb = modbus_new_rtu(cfg.interface.c_str(), cfg.baud, cfg.parity, cfg.dataBits, cfg.stopBits);
         if (mb == nullptr) Fail("Unable to create the libmodbus RTU context");
     } else {
         mb = modbus_new_tcp(cfg.interface.c_str(), cfg.port);
@@ -71,6 +71,10 @@ Connection::Connection(const Config &cfg) : verbose(cfg.verbose) {
 
     if (cfg.modbusid != -1 && modbus_set_slave(mb, cfg.modbusid) == -1)
         Fail("modbus_set_slave " + to_string(cfg.modbusid));
+
+    if (cfg.timeoutMs > 0 &&
+        modbus_set_response_timeout(mb, cfg.timeoutMs / 1000, (cfg.timeoutMs % 1000) * 1000) == -1)
+        Fail("modbus_set_response_timeout");
 
     if (modbus_connect(mb) == -1)
         Fail("Connection " + cfg.interface + " failed");

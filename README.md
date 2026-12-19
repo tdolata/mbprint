@@ -25,6 +25,10 @@ Options:<br>
  -i [serial|ip]        serial device (path starting with '/') or ip address<br>
  -p [tcp port]         tcp port (default 502)<br>
  -b [baud]             baud rate (default 9600)<br>
+ -s [8N1]              serial data bits (5-8), parity (N/E/O), stop bits (1/2), default 8N1<br>
+ -T [ms]               response timeout (default 500)<br>
+ -r [count]            retries after a timeout or broken connection (default 0)<br>
+ -e [text]             show text for values that could not be read and go on<br>
  -d [modbus id]        modbus slave address / unit id (RTU and TCP)<br>
  -g [registers]        max unused registers read to join placeholders into one request (default 125, 0 = only adjacent)<br>
  -v                    print modbus requests to stderr<br>
@@ -66,6 +70,7 @@ Examples of values:
 **mbprint -d1 -i/dev/ttyS0 -b115200 "Some hex value {%08x:a16} and float {%f:a100}"**<br>
 **mbprint -i192.168.1.10 -p502 "Temperature {%.1f:a0}"**<br>
 **mbprint -i192.168.1.10 -t1000 -c "Power {%d:e10} W"**<br>
+**mbprint -i/dev/ttyUSB0 -b19200 -s8E1 -d3 -T300 -r2 -e--- "U={%.1f:e0/10} V"**<br>
 
 ## Reading registers in one request
 All registers used by the pattern are read with as few requests as possible
@@ -81,4 +86,12 @@ from the start of one read to the start of the next) until Ctrl+C, or `-n`
 times. An error in one read is printed to stderr and the loop goes on; after a
 timeout or a broken connection the connection is reopened before the next read.
 The exit code is 1 if any read failed.
+
+## Errors and retries
+`-r N` repeats a request up to N times after an error without an answer from the
+device (timeout, CRC error, broken connection), reopening the connection before
+each attempt. Modbus exceptions sent by the device are not retried.
+By default a failed read stops the output; with `-e TEXT` the values that could
+not be read are shown as TEXT, the rest of the line is printed, the error goes
+to stderr and the exit code is 1.
 

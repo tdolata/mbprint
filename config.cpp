@@ -3,6 +3,7 @@
 #include <getopt.h>
 #include <cerrno>
 #include <climits>
+#include <cctype>
 #include <cstdlib>
 #include <iostream>
 
@@ -13,6 +14,7 @@ ostream &operator<<(ostream &os, const Config &cfg) {
     os << "Mode:" << (cfg.rtu ? "RTU" : "TCP") << endl;
     os << "ModbusID:" << cfg.modbusid << endl;
     os << "Baudrate:" << cfg.baud << endl;
+    os << "Serial:" << cfg.dataBits << cfg.parity << cfg.stopBits << endl;
     os << "Interface:" << cfg.interface << endl;
     os << "TCP Port:" << cfg.port << endl;
     os << "Max gap:" << cfg.maxGap << endl;
@@ -27,6 +29,10 @@ static void Help(ostream &os) {
     os << " -i [serial|ip]        serial device (path starting with '/') or ip address" << endl;
     os << " -p [tcp port]         tcp port (default 502)" << endl;
     os << " -b [baud]             baud rate (default 9600)" << endl;
+    os << " -s [8N1]              serial data bits (5-8), parity (N/E/O), stop bits (1/2)" << endl;
+    os << " -T [ms]               response timeout (default 500)" << endl;
+    os << " -r [count]            retries after a timeout or broken connection (default 0)" << endl;
+    os << " -e [text]             show text for values that could not be read and go on" << endl;
     os << " -d [modbus id]        modbus slave address / unit id" << endl;
     os << " -g [registers]        max unused registers read to join placeholders into" << endl;
     os << "                       one request (default 125, 0 = only adjacent)" << endl;
@@ -76,7 +82,7 @@ Config::Config(int argc, char **argv) {
     bool portSet = false;
     bool iterationsSet = false;
 
-    while ((opt = getopt(argc, argv, "i:p:b:d:g:vt:n:ch")) != -1) {
+    while ((opt = getopt(argc, argv, "i:p:b:s:T:r:e:d:g:vt:n:ch")) != -1) {
         switch (opt) {
             case 'i':
                 interface = optarg;
@@ -87,6 +93,29 @@ Config::Config(int argc, char **argv) {
                 break;
             case 'b':
                 baud = ParseInt(optarg, 'b', 1, INT_MAX);
+                break;
+            case 's': {
+                const string s = optarg;
+                const char par = s.size() == 3 ? (char)toupper((unsigned char)s[1]) : 0;
+                if (s.size() != 3 || s[0] < '5' || s[0] > '8' || (par != 'N' && par != 'E' && par != 'O') ||
+                    (s[2] != '1' && s[2] != '2')) {
+                    cerr << "Invalid value for -s: '" << s << "' (expected e.g. 8N1, 8E1, 7O2)" << endl;
+                    exit(EXIT_FAILURE);
+                }
+                dataBits = s[0] - '0';
+                parity = par;
+                stopBits = s[2] - '0';
+                break;
+            }
+            case 'T':
+                timeoutMs = ParseInt(optarg, 'T', 1, 600000);
+                break;
+            case 'r':
+                retries = ParseInt(optarg, 'r', 0, 100);
+                break;
+            case 'e':
+                useErrorText = true;
+                errorText = optarg;
                 break;
             case 'd':
                 modbusid = ParseInt(optarg, 'd', 0, 255);

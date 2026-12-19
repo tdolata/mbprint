@@ -32,7 +32,12 @@ static bool SleepUntilOrSignal(chrono::steady_clock::time_point until) {
 int main(int argc, char **argv) {
     try {
         Config config(argc, argv);
-        Poll poll(config.Pattern, config.maxGap);   // validate the pattern before connecting
+        PollOptions po;
+        po.maxGap = config.maxGap;
+        po.retries = config.retries;
+        po.useErrorText = config.useErrorText;
+        po.errorText = config.errorText;
+        Poll poll(config.Pattern, po);   // validate the pattern before connecting
         Connection connection(config);
 
         struct sigaction sa = {};

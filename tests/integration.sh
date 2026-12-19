@@ -96,4 +96,9 @@ expect "64-bit, scaling, bit, text" "123456789abcdef 1025.0 1 mbprint" 0 \
 expect "input registers, coils, discrete inputs" "100 101 1 0 1" 0 "{%d:0@i} {%d:1@i} {%d:3@c} {%d:4@c} {%d:5@d}"
 expect_requests "one request per area" "0 12;0 2;3 2;5 1;" "{%d:0@i} {%d:1@i} {%d:3@c} {%d:4@c} {%d:5@d} {%d:e0} {%d:e11}"
 
+expect "error text" "4660 ERR 100
+mbprint: modbus_read_registers index:25 count:1: Illegal data address" 1 -eERR "{%d:e0} {%d:e25} {%d:0@i}"
+expect "response timeout option" "4660" 0 -T200 -r2 "{%d:e0}"
+expect "connection refused" "mbprint: Connection 127.0.0.1 failed: Connection refused" 1 -p1 "{%d:e0}"
+
 exit $FAILED

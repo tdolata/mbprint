@@ -48,3 +48,15 @@ TEST(config_continuous) {
     Config e = Parse({"mbprint", "-i10.0.0.1", "x"});
     CHECK_EQ(e.iterations, 1L);
 }
+
+TEST(config_serial_and_retries) {
+    Config c = Parse({"mbprint", "-i/dev/ttyUSB0", "-s8e2", "-T250", "-r3", "-e", "n/a", "x"});
+    CHECK(c.rtu);
+    CHECK_EQ(c.dataBits, 8);
+    CHECK_EQ(c.parity, 'E');
+    CHECK_EQ(c.stopBits, 2);
+    CHECK_EQ(c.timeoutMs, 250);
+    CHECK_EQ(c.retries, 3);
+    CHECK(c.useErrorText);
+    CHECK_EQ(c.errorText, string("n/a"));
+}

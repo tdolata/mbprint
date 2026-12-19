@@ -6,9 +6,14 @@ using Clock = chrono::steady_clock;
 
 int RunLoop(Poll &poll, RegisterReader &reader, const LoopOptions &opt, ostream &out, ostream &err,
             const SleepUntil &sleepUntil) {
+    auto report = [&poll, &err]() {
+        for (const string &e : poll.Errors()) err << "mbprint: " << e << endl;
+        return poll.Errors().empty() ? 0 : 1;
+    };
+
     if (opt.iterations == 1) {
         out << poll.Render(reader) << endl;
-        return 0;
+        return report();
     }
 
     const auto interval = chrono::milliseconds(opt.intervalMs);
@@ -26,6 +31,7 @@ int RunLoop(Poll &poll, RegisterReader &reader, const LoopOptions &opt, ostream 
             const string text = poll.Render(reader);
             if (opt.clear) out << "\033[H\033[2J";
             out << text << endl;
+            if (report()) result = 1;
         } catch (const ModbusError &e) {
             err << "mbprint: " << e.what() << endl;
             result = 1;
