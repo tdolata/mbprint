@@ -1,0 +1,600 @@
+.\" Manual page for mbprint. The README.md has the same content; keep them in sync
+.\" (tests/check_docs.py checks options and examples).
+.TH MBPRINT 1 "2026-12-19" "mbprint @PROJECT_VERSION@" "User Commands"
+.SH NAME
+mbprint \- display Modbus registers in a similar way to printf
+.SH SYNOPSIS
+.B mbprint
+.B \-i
+.I host
+.RB [ \-p
+.IR port ]
+.RB [ \-d
+.IR id ]
+.RI [ options ]
+.I pattern
+.br
+.B mbprint
+.B \-i
+.I device
+.B \-d
+.I id
+.RB [ \-b
+.IR baud ]
+.RB [ \-s
+.IR 8N1 ]
+.RI [ options ]
+.I pattern
+.br
+.B mbprint \-h
+.SH DESCRIPTION
+.B mbprint
+reads registers and bits from a Modbus TCP or Modbus RTU (serial) device and
+prints them using a
+.I pattern
+string.
+The pattern is printed as it is, with every
+.I placeholder
+in curly braces replaced by a value read from the device, formatted like
+.BR printf (3)
+does it:
+.PP
+.RS
+.EX
+mbprint \-i192.168.1.10 "Temperature {%.1f:a0} C, status {%04x:e2}"
+.EE
+.RE
+.PP
+All values used by the pattern are read with as few requests as possible.
+The pattern can be printed once, or repeatedly in continuous mode, as text or
+as csv, json or InfluxDB records.
+.PP
+If the argument of
+.B \-i
+is a path (it starts with
+.BR / ,
+e.g.\&
+.IR /dev/ttyUSB0 )
+and no
+.B \-p
+is given, the serial line (RTU) is used; otherwise it is the host name or the
+IP address of a Modbus TCP device.
+.SH OPTIONS
+.SS Connection
+.TP
+.BI \-i " interface"
+Serial device (a path starting with
+.BR / )
+or the IP address / host name of a Modbus TCP device.
+Required.
+.TP
+.BI \-p " port"
+TCP port (default 502).
+.TP
+.BI \-d " id"
+Slave address of the device (0\-255).
+Required for the serial line.
+For Modbus TCP it is the unit identifier, which gateways use to select a
+device; without
+.B \-d
+the library default (255) is sent.
+.TP
+.BI \-b " baud"
+Baud rate of the serial line (default 9600).
+.TP
+.BI \-s " 8N1"
+Serial line settings: data bits (5\-8), parity
+.RB ( N
+none,
+.B E
+even,
+.B O
+odd) and stop bits (1 or 2), e.g.\&
+.BR 8E1 ,
+.BR 7O2 .
+Default
+.BR 8N1 .
+.TP
+.BI \-T " ms"
+Response timeout in milliseconds (1\-600000, default 500).
+.SS Reading
+.TP
+.BI \-g " registers"
+Maximum number of unused addresses read to join two placeholders into one
+request (0\-125, default 125; 0 = join only adjacent addresses).
+See
+.BR "READING IN ONE REQUEST" .
+.TP
+.BI \-r " count"
+Retries of a request after a timeout or a broken connection (0\-100, default 0).
+See
+.BR "ERRORS AND RETRIES" .
+.TP
+.BI \-e " text"
+Show
+.I text
+in place of values that could not be read, print the rest and go on,
+instead of stopping with an error.
+.TP
+.B \-v
+Print every Modbus request to standard error, e.g.\&
+.BR "read index:0 count:12" .
+.SS Continuous mode
+.TP
+.BI \-t " ms"
+Read and print every
+.I ms
+milliseconds (1\-86400000) until Ctrl+C.
+.TP
+.BI \-n " count"
+Number of reads (default 1, or unlimited with
+.BR \-t ;
+0 = unlimited).
+.TP
+.B \-c
+Clear the terminal before each output, like
+.BR watch (1)
+(text output only).
+.SS Output
+.TP
+.BI \-o " format"
+Output format:
+.B text
+(default),
+.BR csv ,
+.B json
+or
+.BR influx .
+See
+.BR "OUTPUT FORMATS" .
+.TP
+.BI \-m " name"
+Measurement name of the
+.B influx
+output (default
+.BR mbprint ).
+.TP
+.B \-h
+Print a short help and exit.
+.SH PATTERN
+Text outside curly braces is printed as it is.
+A placeholder has the form
+.PP
+.RS
+.EX
+{[name=]FORMAT:[ORDER][TYPE]INDEX[.BIT][#COUNT][SCALE][@AREA]}
+.EE
+.RE
+.PP
+The original short form
+.B {FORMAT:ORDERINDEX}
+(e.g.\&
+.BR {%08x:a16} )
+still works.
+Something that looks like a placeholder but is not valid, e.g.\&
+.BR {%x} ,
+is reported as an error; the whole pattern is checked before connecting.
+A placeholder used several times is read once.
+.TP
+.B name=
+Optional name of the value, used by the csv, json and influx outputs: a letter
+or
+.B _
+followed by letters, digits or
+.BR _ .
+.TP
+.B FORMAT
+A
+.BR printf (3)
+conversion with optional flags
+.RB ( "\- + space # 0" ),
+width and precision:
+.B %d %i %u %o %x %X %c %f %F %e %E %g %G %a %A
+(e.g.\&
+.BR %08x ,
+.BR %+.2f ,
+.BR %\-6d ).
+Length modifiers
+.RB ( l ,
+.BR ll ,
+.BR h ...)
+are accepted and ignored.
+Two special formats:
+.RS
+.TP
+.B %b
+the value in binary, all its bits (16, 32 or 64; 1 for
+.BR .BIT ,
+coils and discrete inputs).
+.TP
+.B %s
+text, 2 characters per register, see
+.BR #COUNT .
+Flags
+.BR \- ,
+width and precision are allowed
+.RB ( %\-16s ,
+.BR %.10s ).
+.RE
+.TP
+.B ORDER
+Byte order of the value in the Modbus frame, A = most significant byte.
+It also sets how many registers are read.
+Default
+.BR e .
+.RS
+.TP
+.BR a " ABCD,  " b " BADC,  " c " CDAB,  " d " DCBA"
+32 bit, 2 registers.
+.TP
+.BR e " AB,  " f " BA"
+16 bit, 1 register.
+.TP
+.BR g " ABCDEFGH,  " h " BADCFEHG,  " i " GHEFCDAB,  " j " HGFEDCBA"
+64 bit, 4 registers.
+.RE
+.TP
+.B TYPE
+How the value is interpreted:
+.B s
+signed integer,
+.B u
+unsigned integer,
+.B f
+IEEE 754 float (32 bit) or double (64 bit).
+Without TYPE it follows the format:
+.B %d %i
+signed; float formats
+.RB ( "%f %e %g %a" ...)
+.B f
+for 32 and 64 bit and signed integer for 16 bit; all other formats unsigned.
+An integer format used with a float value, or with scaling, shows the rounded
+result.
+.TP
+.B INDEX
+Address of the register or bit, counted from 0 (0\-65535).
+.TP
+.B .BIT
+Use only this bit of the value (0 = least significant); shows 0 or 1.
+.TP
+.B #COUNT
+Number of registers of a
+.B %s
+text (1\-125, default 1).
+ORDER
+.B e
+takes the high byte of each register first,
+.B f
+the low byte.
+The text ends at the first NUL character, trailing spaces are removed and
+characters that cannot be printed are shown as
+.BR ? .
+.TP
+.B SCALE
+.RB [ * \fIk\fP | / \fIk\fP]
+.RB [ + \fIo\fP | \- \fIo\fP]:
+the value is multiplied (or divided) by
+.I k
+and then
+.I o
+is added (or subtracted), e.g.\&
+.BR *0.1+1000 ,
+.BR /10\-40 ,
+.BR *1e\-3 .
+.TP
+.B @AREA
+.B h
+holding registers (default, function 3),
+.B i
+input registers (function 4),
+.B c
+coils (function 1),
+.B d
+discrete inputs (function 2).
+Coils and discrete inputs are single bits: they take only an address, without
+ORDER, TYPE, .BIT or #COUNT, e.g.\&
+.BR {%d:7@c} .
+.SH READING IN ONE REQUEST
+Before the first read the addresses used by the pattern are joined into as few
+requests as possible: one per area, up to 125 registers or 2000 bits each.
+Two placeholders go into one request when at most
+.B \-g
+unused addresses lie between them.
+If the device rejects such a request with the exception
+.I illegal data address
+(it has no registers in the gap), the request is split into parts containing
+only the addresses actually used, and the split is kept for the next reads.
+Use
+.B \-v
+to see the requests and
+.B \-g 0
+for devices that answer slowly or wrongly to registers they do not have.
+.SH CONTINUOUS MODE
+With
+.B \-t
+the device is read every given number of milliseconds, counted from the start
+of one read to the start of the next (a slow read does not shift the following
+ones), until Ctrl+C or SIGTERM, or
+.B \-n
+times.
+.B \-n
+without
+.B \-t
+repeats the reads one after another.
+An error in one read is printed to standard error and the loop goes on; after a
+timeout or a broken connection the connection is reopened before the next read.
+.SH ERRORS AND RETRIES
+.B \-r
+.I N
+repeats a request up to
+.I N
+times after an error without an answer from the device (timeout, CRC error,
+broken connection), reopening the connection before each attempt.
+Modbus exceptions sent by the device (e.g.\&
+.IR "illegal data address" )
+are not retried.
+.PP
+By default a failed read stops the output of that read.
+With
+.B \-e
+.I text
+the values that could not be read are shown as
+.IR text ,
+the rest of the line is printed, and the error is printed to standard error.
+.SH OUTPUT FORMATS
+.B \-o text
+prints the pattern with the values filled in.
+The other formats use only the placeholders (the text around them is ignored)
+and print one line per read with the time of the read:
+.TP
+.B csv
+A header line
+.B time,name,...
+once, then
+.IR time , value ,...
+for each read.
+Fields with commas or quotes are quoted.
+.TP
+.B json
+One object per line:
+.BR {"time":"...","name":value,...} .
+Numbers are written as numbers, other values as strings.
+.TP
+.B influx
+InfluxDB line protocol:
+.I "measurement name=value,... timestamp"
+with the timestamp in nanoseconds.
+Integer formats
+.RB ( "%d %i %u" )
+are written as integers
+.RB ( 42i ),
+other numbers as floats and the rest as strings.
+.PP
+The time is local time in ISO 8601 with milliseconds, e.g.\&
+.BR 2026\-12\-19T03:02:01.160+01:00 .
+Values are named with
+.B name=
+in the placeholder; unnamed values get a name from the area and the address:
+.B hr16
+(holding register 16),
+.BR ir5 ,
+.BR co3 ,
+.BR di2 ,
+.B hr5_3
+(bit 3 of register 5).
+Repeated names get a suffix
+.RB ( _2 ,
+.BR _3 ...).
+With
+.BR \-e ,
+values that could not be read are empty in csv,
+.B null
+in json and left out in influx.
+.SH EXIT STATUS
+.TP
+.B 0
+All reads succeeded.
+.TP
+.B 1
+Invalid options or pattern, the connection failed, or at least one read failed
+(also in continuous mode and with
+.BR \-e ).
+.SH ENVIRONMENT
+.TP
+.B TZ
+Time zone of the times in the csv and json outputs.
+.SH EXAMPLES
+.SS Connecting
+Holding register 0 of a Modbus TCP device on the default port 502:
+.PP
+.RS
+.EX
+mbprint \-i192.168.1.10 "Register 0 = {%d:0}"
+.EE
+.RE
+.PP
+A device behind a gateway on port 1502, unit identifier 17, register 100 in hex:
+.PP
+.RS
+.EX
+mbprint \-i192.168.1.10 \-p1502 \-d17 "{%04X:e100}"
+.EE
+.RE
+.PP
+Slave 3 on a serial line, 19200 baud, even parity; register 0 holds tenths of a volt:
+.PP
+.RS
+.EX
+mbprint \-i/dev/ttyUSB0 \-b19200 \-s8E1 \-d3 "Voltage {%.1f:e0/10} V"
+.EE
+.RE
+.PP
+A 32-bit hex value and a float, slave 1 on /dev/ttyS0:
+.PP
+.RS
+.EX
+mbprint \-d1 \-i/dev/ttyS0 \-b115200 "Some hex value {%08x:a16} and float {%f:a100}"
+.EE
+.RE
+.SS Byte orders and types
+Find the byte order of a float by printing it in all four 32-bit orders:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 "a={%g:a0} b={%g:b0} c={%g:c0} d={%g:d0}"
+.EE
+.RE
+.PP
+One register shown as signed, unsigned, hex and binary:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 "{%d:e3} {%u:e3} {%04x:e3} {%b:e3}"
+.EE
+.RE
+.PP
+A 64-bit energy counter (4 registers, ABCDEFGH) and a little-endian double:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 "Energy {%llu:g40} Wh, {%.6f:jf44}"
+.EE
+.RE
+.PP
+A 32-bit float rounded to an integer, and a 32-bit unsigned value as a decimal:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 "{%d:af20} {%.0f:cu22}"
+.EE
+.RE
+.SS Scaling
+Temperature in tenths of a degree, signed:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 "T={%.1f:e20*0.1} C"
+.EE
+.RE
+.PP
+A value with an offset, and an unsigned counter in hundredths:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 "{%.1f:e20*0.1+1000} {%.1f:e21/10\-40} {%.2f:eu22*0.01} kWh"
+.EE
+.RE
+.SS Bits
+Single bits of a status word, and the whole word in binary:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 "run={%d:e30.0} fault={%d:e30.1} alarm={%d:e30.15} {%b:e30}"
+.EE
+.RE
+.SS Text
+A 16-character model name and an 8-character serial number with swapped bytes:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 "Model: {%s:e100#8}  Serial: {%s:f108#4}"
+.EE
+.RE
+.SS Data areas
+An input register, a float in input registers, a coil and a discrete input:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 "in={%d:3@i} f={%.2f:c10@i} coil={%d:0@c} di={%d:5@d}"
+.EE
+.RE
+.SS Requests
+Three registers read with one request
+.RB ( "read index:0 count:121"
+on standard error):
+.PP
+.RS
+.EX
+mbprint \-v \-i10.0.0.5 "{%d:0} {%d:50} {%d:120}"
+.EE
+.RE
+.PP
+The same, but without reading the registers in between (3 requests):
+.PP
+.RS
+.EX
+mbprint \-v \-g0 \-i10.0.0.5 "{%d:0} {%d:50} {%d:120}"
+.EE
+.RE
+.SS Continuous mode
+Refresh every second on a clean screen, like watch:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 \-t1000 \-c "Power {%d:e10} W"
+.EE
+.RE
+.PP
+Twenty reads, 500 ms apart:
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 \-t500 \-n20 "{%d:e10}"
+.EE
+.RE
+.PP
+A serial device that sometimes does not answer: 300 ms timeout, 2 retries,
+\fB\-\-\-\fP for missing values, without stopping:
+.PP
+.RS
+.EX
+mbprint \-i/dev/ttyUSB0 \-d3 \-T300 \-r2 \-e\-\-\- \-t1000 "U={%.1f:e0/10} V I={%.2f:e1/100} A"
+.EE
+.RE
+.SS Output formats and scripts
+Log to a csv file every 5 seconds (each start of mbprint writes a header line):
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 \-t5000 \-o csv "{temp=%.1f:e10*0.1} {power=%d:a20}" >> log.csv
+.EE
+.RE
+.PP
+Take one value from the json output with
+.BR jq (1):
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 \-o json "{temp=%.1f:e10*0.1} {power=%d:a20}" | jq .temp
+.EE
+.RE
+.PP
+Send a record to InfluxDB 1.x (e.g.\& from cron):
+.PP
+.RS
+.EX
+mbprint \-i10.0.0.5 \-o influx \-m boiler "{temp=%.1f:e10*0.1}" | curl \-s \-\-data\-binary @\- "http://localhost:8086/write?db=home"
+.EE
+.RE
+.PP
+Use a value in a shell script and check the exit status:
+.PP
+.RS
+.EX
+T=$(mbprint \-i10.0.0.5 "{%.1f:e10*0.1}") || echo "read failed"
+.EE
+.RE
+.SH SEE ALSO
+.BR printf (3),
+.BR watch (1),
+.BR jq (1)
+.PP
+The libmodbus library:
+.UR https://libmodbus.org
+libmodbus.org
+.UE
+.br
+Project page:
+.UR https://github.com/tdolata/mbprint
+github.com/tdolata/mbprint
+.UE

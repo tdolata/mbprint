@@ -1,9 +1,7 @@
 #include "connect.hpp"
-#include <system_error>
+#include <cerrno>
 #include <iostream>
-#include <byteswap.h>
-#include <sstream>
-#include <cstring>
+#include <stdexcept>
 
 using namespace std;
 
@@ -13,126 +11,71 @@ Connection::~Connection() {
     modbus_free(mb);
 }
 
-int Connection::Read(int index, int count, uint16_t *buf) {
-    int res = modbus_read_registers(mb, index, count, buf);
-    //w odczytanej tablicy bajty są w kolejności ba, czyli biblioteka odwraca bajty, my przywracamy stan pierwotny z ramki mobbus
-    for(int i=0; i<count; i++) buf[i] = bswap_16(buf[i]);
-    return res;
+void Connection::Fail(const string &what) {
+    string msg = what + ": " + modbus_strerror(errno);
+    if (mb) {
+        modbus_free(mb);
+        mb = nullptr;
+    }
+    throw runtime_error(msg);
 }
 
-/*
--a abcd
--b badc
--c cdab
--d dcba
+void Connection::Read(Area area, int index, int count, uint16_t *buf) {
+    static const char *const names[] = {"modbus_read_registers", "modbus_read_input_registers", "modbus_read_bits",
+                                        "modbus_read_input_bits"};
+    static const char *const areaNames[] = {"", " input", " coils", " discrete"};
+    const int max = IsBitArea(area) ? MODBUS_MAX_READ_BITS : MODBUS_MAX_READ_REGISTERS;
+    if (index < 0 || count < 1 || count > max || index + count > 0x10000)
+        throw ModbusError("address range out of bounds: " + to_string(index) + "+" + to_string(count));
 
--e ab
--f ba
-*/
+    if (verbose) cerr << "read" << areaNames[(int)area] << " index:" << index << " count:" << count << endl;
 
-/*
-{[xsufb][a-f][:index:]}
-x - hex
-s - signed
-u - unsigned
-f - float
-b - binary
-*/
-
-string Connection::Read(int index, const string &format, char order) {
-    Result_t result;
-    result.u64 = 0;
-    int bits;
     int res;
-
-    switch (order) {
-        case 'a' ... 'd':
-            res = Read(index, 2, result.b16);
-            bits = 32;
-            break;
-        case 'e' ... 'f':
-            res = Read(index, 1, result.b16);
-            bits = 16;
-            break;
-        default:
-            throw system_error(errno, iostream_category(), "unknown byte order");
+    uint8_t bits[MODBUS_MAX_READ_BITS];
+    switch (area) {
+        case Area::Holding: res = modbus_read_registers(mb, index, count, buf); break;
+        case Area::Input: res = modbus_read_input_registers(mb, index, count, buf); break;
+        case Area::Coil: res = modbus_read_bits(mb, index, count, bits); break;
+        default: res = modbus_read_input_bits(mb, index, count, bits); break;
     }
-    if (res == -1) {
-        cerr << "modbus_read_registers index:" << index << endl;
-        throw system_error(errno, iostream_category(), modbus_strerror(errno));
+    if (res == count) {
+        if (IsBitArea(area))
+            for (int i = 0; i < count; i++) buf[i] = bits[i];
+        return;
     }
 
-    switch (order) {
-        case 'a':   //abcd
-            result.u32 = bswap_32(result.u32);
-            break;
-        case 'b':   //badc
-        {
-            uint16_t temp = result.b16[0];
-            result.b16[0] = result.b16[1];
-            result.b16[1] = temp;
-        }
-            break;
-        case 'c':   //cdab
-            result.b16[0] = bswap_16(result.b16[0]);
-            result.b16[1] = bswap_16(result.b16[1]);
-            break;
-        case 'd':   //dcba
-            break;
-        case 'e':   //ab
-            result.b16[0] = bswap_16(result.b16[0]);
-            break;
-        case 'f':   //ba
-        default:
-            break;
-    }
+    const int err = errno;
+    const string where = string(names[(int)area]) + " index:" + to_string(index) + " count:" + to_string(count) + ": ";
+    if (res != -1) throw ModbusError(where + "short read");
 
-    //cout << "format:" << format << " index:" << index << " val:" << result.u64 << endl;
-
-    if (format == "%b") {
-        stringstream ss;
-        auto mask = (uint32_t)(1ULL << (bits - 1));
-        for (int i = 0; i < bits; i++, mask >>= 1) {
-            ss << ((result.u32 & mask) ? '1' : '0');
-        }
-        return ss.str();
-    }
-
-    char sbuf[256];
-
-    if(strpbrk(format.c_str(), "fFeEaA")) {
-        double a = result.f;
-        snprintf(sbuf, sizeof(sbuf) - 1, format.c_str(), a);
-    }
-    else {
-        snprintf(sbuf, sizeof(sbuf) - 1, format.c_str(), result.u64);
-    }
-
-    return string(sbuf);
+    const bool exception = err > MODBUS_ENOBASE && err <= EMBXGTAR;
+    throw ModbusError(where + modbus_strerror(err), exception, err == EMBXILADD);
 }
 
-Connection::Connection(const Config &cfg) {
-    if (cfg.modbusid != -1) {                    //tryb serial
-        mb = modbus_new_rtu(cfg.interface.c_str(), cfg.baud, 'N', 8, 1);
-        if (mb == NULL) {
-            fprintf(stderr, "Unable to create the libmodbus context\n");
-            throw system_error(errno, iostream_category(), modbus_strerror(errno));
-        }
-        if(modbus_set_slave(mb, cfg.modbusid) == -1) {
-            cerr << "modbus_set_slave:" << cfg.modbusid << endl;
-            throw system_error(errno, iostream_category(), modbus_strerror(errno));
-        }
+void Connection::Recover() {
+    modbus_close(mb);
+    if (modbus_connect(mb) == -1 && verbose)
+        cerr << "reconnect failed: " << modbus_strerror(errno) << endl;
+    else if (verbose)
+        cerr << "reconnected" << endl;
+}
+
+Connection::Connection(const Config &cfg) : verbose(cfg.verbose) {
+    if (cfg.rtu) {
+        mb = modbus_new_rtu(cfg.interface.c_str(), cfg.baud, cfg.parity, cfg.dataBits, cfg.stopBits);
+        if (mb == nullptr) Fail("Unable to create the libmodbus RTU context");
     } else {
         mb = modbus_new_tcp(cfg.interface.c_str(), cfg.port);
-        if (mb == NULL) {
-            fprintf(stderr, "Unable to allocate libmodbus context\n");
-            throw system_error(errno, iostream_category(), modbus_strerror(errno));
-        }
+        if (mb == nullptr) Fail("Unable to create the libmodbus TCP context");
     }
 
-    if (modbus_connect(mb) == -1) {
-        fprintf(stderr, "Connection %s failed: %s\n", cfg.interface.c_str(), modbus_strerror(errno));
-        modbus_free(mb);
-        throw system_error(errno, iostream_category(), modbus_strerror(errno));
-    }
+    if (cfg.modbusid != -1 && modbus_set_slave(mb, cfg.modbusid) == -1)
+        Fail("modbus_set_slave " + to_string(cfg.modbusid));
+
+    if (cfg.timeoutMs > 0 &&
+        modbus_set_response_timeout(mb, cfg.timeoutMs / 1000, (cfg.timeoutMs % 1000) * 1000) == -1)
+        Fail("modbus_set_response_timeout");
+
+    if (modbus_connect(mb) == -1)
+        Fail("Connection " + cfg.interface + " failed");
 }

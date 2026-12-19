@@ -1,36 +1,30 @@
 #ifndef _CONNECT_HPP_
 #define _CONNECT_HPP_
 
-#include <cstdint>
 #include <modbus.h>
 #include <string>
 #include "config.hpp"
-#include <string>
+#include "reader.hpp"
 
-typedef union {
-    uint16_t b16[4];
-    uint16_t u16;
-    int16_t s16;
-    uint32_t u32;
-    int32_t s32;
-    uint64_t u64;
-    int64_t s64;
-    float f;
-    double d;
-    uint8_t b8[8];
-} Result_t;
-
-class Connection {
+class Connection : public RegisterReader {
 private:
-    modbus_t *mb = NULL;
+    modbus_t *mb = nullptr;
+    bool verbose = false;
+
+    [[noreturn]] void Fail(const std::string &what);
+
 public:
-    Connection(const Config &cfg);
+    explicit Connection(const Config &cfg);
 
-    virtual ~Connection();
+    Connection(const Connection &) = delete;
+    Connection &operator=(const Connection &) = delete;
 
-    int Read(int index, int count, uint16_t *buf);
+    ~Connection() override;
 
-    std::string Read(int index, const std::string &format, char order);
+    void Read(Area area, int index, int count, uint16_t *buf) override;
+
+    // Closes and reopens the connection.
+    void Recover() override;
 };
 
 #endif

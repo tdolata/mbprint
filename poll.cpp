@@ -1,46 +1,140 @@
 #include "poll.hpp"
-#include <iostream>
-#include <regex>
+#include "format.hpp"
 
 using namespace std;
 
-//std::regex Poll::R("\\{([xsufb])([a-f])(\\d+)\\}");
-
-std::regex Poll::R("\\{(\\%[^\\:]+)\\:([a-f])(\\d+)\\}");
-
-string &Poll::Replace(string &str, const string &find, const string &rep) {
-    size_t pos = str.find(find);
-    return str.replace(pos, find.length(), rep);
-    //return str.erase(pos, find.length()).insert(pos, rep);
+static PollOptions WithGap(int maxGap) {
+    PollOptions o;
+    o.maxGap = maxGap;
+    return o;
 }
 
-string Poll::GetValue(const string &en, Connection &conn) {
-    cmatch m;
+Poll::Poll(const string &pattern, int maxGap) : Poll(pattern, WithGap(maxGap)) {}
 
-    regex_search(en.c_str(), m, R);
-
-    string format = m.str(1);
-    char order = m.str(2).front();
-    int index = stoi(m.str(3));//  strtol(m.str(3), NULL, 10);
-
-    //cout << "format:" << format << " order:" << order << " index:" << index << endl;
-    return conn.Read(index, format, order);
+static string DefaultName(const PatternItem &it) {
+    static const char *const prefix[] = {"hr", "ir", "co", "di"};
+    string n = prefix[(int)it.area] + to_string(it.index);
+    if (it.spec.bit >= 0) n += "_" + to_string(it.spec.bit);
+    return n;
 }
 
-void Poll::Loop(Connection &conn) {
-    string s(Pattern);
-    regex_token_iterator<string::iterator> rend;
+Poll::Poll(const string &pattern, const PollOptions &options) : Items(ParsePattern(pattern)), Options(options) {
+    map<string, bool> seenText;
+    map<string, int> seenName;
+    for (size_t i = 0; i < Items.size(); i++) {
+        const PatternItem &it = Items[i];
+        if (!it.placeholder) continue;
+        Ranges.push_back({it.index, it.count, it.area});
 
-    map<string,string> toreplace;
+        if (seenText[it.text]) continue;   // the same placeholder twice is one field
+        seenText[it.text] = true;
+        string name = it.name.empty() ? DefaultName(it) : it.name;
+        if (int n = seenName[name]++) name += "_" + to_string(n + 1);
+        Columns.emplace_back(name, i);
+    }
+    Plan = PlanBlocks(Ranges, Options.maxGap);
+}
 
-    for (regex_token_iterator<string::iterator> a(s.begin(), s.end(), R); a != rend; a++) {
-        string val = GetValue(*a, conn);
-        toreplace[*a] = val;
+vector<string> Poll::FieldNames() const {
+    vector<string> names;
+    for (auto &c : Columns) names.push_back(c.first);
+    return names;
+}
+
+// Errors where the device answered (modbus exceptions) are not retried.
+void Poll::ReadWithRetry(RegisterReader &reader, const Block &b, uint16_t *buf) {
+    for (int attempt = 0;; attempt++) {
+        try {
+            reader.Read(b.area, b.index, b.count, buf);
+            return;
+        } catch (const ModbusError &e) {
+            if (e.exception || attempt >= Options.retries) throw;
+            reader.Recover();
+        }
+    }
+}
+
+// Reads Plan[planIndex]. If the device rejects it because the gaps contain
+// addresses it does not have, the block is split permanently into parts
+// that contain only adjacent addresses actually used by the pattern.
+size_t Poll::ReadBlock(RegisterReader &reader, size_t planIndex, Data &data) {
+    const Block b = Plan[planIndex];
+    vector<uint16_t> buf(b.count);
+    try {
+        ReadWithRetry(reader, b, buf.data());
+    } catch (const ModbusError &e) {
+        if (!e.illegalAddress) {
+            if (!Options.useErrorText) throw;
+            LastErrors.push_back(e.what());
+            return 1;   // the addresses stay missing
+        }
+
+        vector<Block> inside;
+        for (const Block &r : Ranges)
+            if (r.area == b.area && r.index >= b.index && r.end() <= b.end()) inside.push_back(r);
+        vector<Block> parts = PlanBlocks(inside, 0);
+        if (parts.size() == 1 && parts[0] == b) {   // nothing left to split
+            if (!Options.useErrorText) throw;
+            LastErrors.push_back(e.what());
+            return 1;
+        }
+
+        Plan.erase(Plan.begin() + planIndex);
+        Plan.insert(Plan.begin() + planIndex, parts.begin(), parts.end());
+        size_t n = 0;
+        while (n < parts.size()) n += ReadBlock(reader, planIndex + n, data);
+        return n;
+    }
+    auto &area = data[(int)b.area];
+    for (int i = 0; i < b.count; i++) area[b.index + i] = buf[i];
+    return 1;
+}
+
+Sample Poll::Read(RegisterReader &reader) {
+    Data data;
+    LastErrors.clear();
+    for (size_t i = 0; i < Plan.size();) i += ReadBlock(reader, i, data);
+
+    vector<string> values(Items.size());
+    vector<bool> ok(Items.size(), true);
+    string out;
+    for (size_t n = 0; n < Items.size(); n++) {
+        const PatternItem &it = Items[n];
+        if (!it.placeholder) {
+            out += it.text;
+            continue;
+        }
+        auto &area = data[(int)it.area];
+        vector<uint16_t> v(it.count);
+        bool missing = false;
+        for (int i = 0; i < it.count; i++) {
+            auto a = area.find(it.index + i);
+            if (a == area.end()) missing = true;
+            else v[i] = a->second;
+        }
+        if (missing) {
+            ok[n] = false;
+            out += Options.errorText;
+            continue;
+        }
+
+        if (it.isText) values[n] = FormatText(v.data(), it.count, it.order, it.format);
+        else if (IsBitArea(it.area)) values[n] = FormatValue(v[0] ? 1 : 0, it.spec, it.format);
+        else values[n] = FormatValue(Decode(v.data(), it.order), it.spec, it.format);
+        out += values[n];
     }
 
-    for(auto &m : toreplace) {
-        Replace(s, m.first, m.second);
+    Sample s;
+    s.text = out;
+    for (auto &c : Columns) {
+        const PatternItem &it = Items[c.second];
+        Field f;
+        f.name = c.first;
+        f.value = values[c.second];
+        f.ok = ok[c.second];
+        const char conv = it.format.back();
+        f.integer = conv == 'd' || conv == 'i' || conv == 'u';
+        s.fields.push_back(f);
     }
-
-    cout << s << endl;
+    return s;
 }

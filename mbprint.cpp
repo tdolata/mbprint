@@ -1,26 +1,59 @@
+#include "config.hpp"
+#include "connect.hpp"
+#include "loop.hpp"
 #include "poll.hpp"
+#include <cerrno>
+#include <csignal>
+#include <ctime>
+#include <exception>
+#include <iostream>
 
 using namespace std;
 
+static volatile sig_atomic_t stopRequested = 0;
+
+static void OnSignal(int) { stopRequested = 1; }
+
+// Sleeps until `until`; returns false as soon as Ctrl+C / SIGTERM arrives.
+static bool SleepUntilOrSignal(chrono::steady_clock::time_point until) {
+    // steady_clock is CLOCK_MONOTONIC on Linux
+    const auto ns = chrono::duration_cast<chrono::nanoseconds>(until.time_since_epoch()).count();
+    timespec ts;
+    ts.tv_sec = ns / 1000000000;
+    ts.tv_nsec = ns % 1000000000;
+    while (!stopRequested) {
+        int rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr);
+        if (rc == 0) return !stopRequested;
+        if (rc != EINTR) return false;
+    }
+    return false;
+}
+
 int main(int argc, char **argv) {
-    /*
-    modbus_t *mb;
-    uint16_t tab_reg[32];
+    try {
+        Config config(argc, argv);
+        PollOptions po;
+        po.maxGap = config.maxGap;
+        po.retries = config.retries;
+        po.useErrorText = config.useErrorText;
+        po.errorText = config.errorText;
+        Poll poll(config.Pattern, po);   // validate the pattern before connecting
+        Connection connection(config);
 
-    mb = modbus_new_tcp("127.0.0.1", 1502);
-    modbus_connect(mb);
+        struct sigaction sa = {};
+        sa.sa_handler = OnSignal;   // no SA_RESTART: interrupt the sleep
+        sigaction(SIGINT, &sa, nullptr);
+        sigaction(SIGTERM, &sa, nullptr);
 
-    // Read 5 registers from the address 0
-    modbus_read_registers(mb, 0, 5, tab_reg);
-
-    modbus_close(mb);
-    modbus_free(mb);
-    */
-    Config config(argc, argv);
-    Connection connection(config);
-    Poll poll(config);
-
-    poll.Loop(connection);
-
-    return 0;
+        LoopOptions opt;
+        opt.intervalMs = config.intervalMs;
+        opt.iterations = config.iterations;
+        opt.clear = config.clear;
+        opt.format = ParseOutputFormat(config.output);
+        opt.measurement = config.measurement;
+        return RunLoop(poll, connection, opt, cout, cerr, SleepUntilOrSignal);
+    } catch (const exception &e) {
+        cerr << "mbprint: " << e.what() << endl;
+        return 1;
+    }
 }
