@@ -35,6 +35,22 @@ Use `-DCMAKE_INSTALL_PREFIX=...` to install elsewhere and `-DMBPRINT_BUILD_TESTS
 to skip building the tests. Before installing, the manual page can be read with
 `man build/mbprint.1`.
 
+### Releases
+
+Ready-made packages (`.deb` for Debian 13+ / Ubuntu 24.04+ and a `.tar.gz`) are on the
+[releases page](https://github.com/tdolata/mbprint/releases). To make a release:
+
+1. Set the version in `project(mbprint VERSION ...)` in `CMakeLists.txt` (and the date in
+   `doc/mbprint.1.in`).
+2. Optionally write the release text to `doc/release-notes/vX.Y.Z.md`; without it GitHub
+   generates one from the merged pull requests.
+3. Merge to `main`, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+The [release workflow](.github/workflows/release.yml) builds, runs all tests, makes the
+packages with `packaging/make-packages.sh`, checks that they install and publishes the
+release. The tag must match the version in `CMakeLists.txt`. The packages can also be made
+locally: `packaging/make-packages.sh build dist` (needs `dpkg-dev`).
+
 ## Synopsis
 
 ```
