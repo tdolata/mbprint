@@ -21,6 +21,7 @@ pkg_search_module(MODBUS REQUIRED libmodbus)
 # Logic independent of libmodbus (unit tested)
 add_library(mbprint_core STATIC
     config.cpp
+    batch.cpp
     format.cpp
     pattern.cpp
     poll.cpp

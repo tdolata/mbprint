@@ -15,6 +15,7 @@ ostream &operator<<(ostream &os, const Config &cfg) {
     os << "Baudrate:" << cfg.baud << endl;
     os << "Interface:" << cfg.interface << endl;
     os << "TCP Port:" << cfg.port << endl;
+    os << "Max gap:" << cfg.maxGap << endl;
     return os;
 }
 
@@ -25,6 +26,9 @@ static void Help(ostream &os) {
     os << " -p [tcp port]         tcp port (default 502)" << endl;
     os << " -b [baud]             baud rate (default 9600)" << endl;
     os << " -d [modbus id]        modbus slave address / unit id" << endl;
+    os << " -g [registers]        max unused registers read to join placeholders into" << endl;
+    os << "                       one request (default 125, 0 = only adjacent)" << endl;
+    os << " -v                    print modbus requests to stderr" << endl;
     os << " -h                    help" << endl;
     os << "Pattern string:" << endl;
     os << " {[:fmt:]:[a-f][:index:]} <=> {[display format]:[byte order][index]}" << endl;
@@ -62,7 +66,7 @@ Config::Config(int argc, char **argv) {
     int opt;
     bool portSet = false;
 
-    while ((opt = getopt(argc, argv, "i:p:b:d:h")) != -1) {
+    while ((opt = getopt(argc, argv, "i:p:b:d:g:vh")) != -1) {
         switch (opt) {
             case 'i':
                 interface = optarg;
@@ -76,6 +80,12 @@ Config::Config(int argc, char **argv) {
                 break;
             case 'd':
                 modbusid = ParseInt(optarg, 'd', 0, 255);
+                break;
+            case 'g':
+                maxGap = ParseInt(optarg, 'g', 0, 125);
+                break;
+            case 'v':
+                verbose = true;
                 break;
             case 'h':
                 Help(cout);

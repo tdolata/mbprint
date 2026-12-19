@@ -1,5 +1,6 @@
 #include "connect.hpp"
 #include <cerrno>
+#include <iostream>
 #include <stdexcept>
 
 using namespace std;
@@ -23,6 +24,7 @@ void Connection::Read(int index, int count, uint16_t *buf) {
     if (index < 0 || count < 1 || count > MODBUS_MAX_READ_REGISTERS || index + count > 0x10000)
         throw ModbusError("register range out of bounds: " + to_string(index) + "+" + to_string(count));
 
+    if (verbose) cerr << "read index:" << index << " count:" << count << endl;
     int res = modbus_read_registers(mb, index, count, buf);
     if (res == count) return;
 
@@ -34,7 +36,7 @@ void Connection::Read(int index, int count, uint16_t *buf) {
     throw ModbusError(where + modbus_strerror(err), exception, err == EMBXILADD);
 }
 
-Connection::Connection(const Config &cfg) {
+Connection::Connection(const Config &cfg) : verbose(cfg.verbose) {
     if (cfg.rtu) {
         mb = modbus_new_rtu(cfg.interface.c_str(), cfg.baud, 'N', 8, 1);
         if (mb == nullptr) Fail("Unable to create the libmodbus RTU context");

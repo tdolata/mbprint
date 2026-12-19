@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
 
     int s = modbus_tcp_listen(ctx, 5);
     if (s < 0) return 1;
-    FILE *log = fopen(argv[2], "w");
+    FILE *log = fopen(argv[2], "a");   // append: the test may truncate it
     if (!log) return 1;
     fprintf(log, "ready\n");
     fflush(log);

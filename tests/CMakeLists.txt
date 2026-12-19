@@ -3,6 +3,7 @@ add_executable(mbprint_tests
     test_format.cpp
     test_pattern.cpp
     test_config.cpp
+    test_batch.cpp
 )
 target_link_libraries(mbprint_tests PRIVATE mbprint_core)
 add_test(NAME unit COMMAND mbprint_tests)

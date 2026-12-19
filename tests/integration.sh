@@ -53,4 +53,25 @@ expect "unit id over tcp" "-1" 0 -d1 "{%d:e2}"
 expect "invalid format" "mbprint: unsupported display format: '%s' in {%s:e0}" 1 "{%s:e0}"
 expect "illegal address" "mbprint: modbus_read_registers index:25 count:1: Illegal data address" 1 "{%d:e25}"
 
+# expect_requests NAME EXPECTED_REQUEST_LOG [mbprint args...]
+expect_requests() {
+    local name=$1 want=$2; shift 2
+    : > "$LOG"
+    "$MBPRINT" -i127.0.0.1 -p"$PORT" "$@" > /dev/null 2>&1
+    local got; got=$(tr '\n' ';' < "$LOG")
+    if [ "$got" == "$want" ]; then
+        echo "[  OK  ] $name"
+    else
+        echo "[ FAIL ] $name: expected requests '$want', got '$got'"
+        FAILED=1
+    fi
+}
+
+expect_requests "one request" "0 11;" "{%d:e0} {%d:a6} {%d:e10}"
+expect_requests "gap 0" "0 1;6 2;10 1;" -g0 "{%d:e0} {%d:a6} {%d:e10}"
+expect_requests "split on illegal address" "0 31;0 1;30 1;" "{%d:e0} {%d:e30}"
+expect "values after split" "4660 30" 0 "{%d:e0} {%d:e30}"
+expect "verbose" "read index:0 count:11
+4660 10" 0 -v "{%d:e0} {%d:e10}"
+
 exit $FAILED

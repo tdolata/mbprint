@@ -9,6 +9,7 @@
 class Connection : public RegisterReader {
 private:
     modbus_t *mb = nullptr;
+    bool verbose = false;
 
     [[noreturn]] void Fail(const std::string &what);
 

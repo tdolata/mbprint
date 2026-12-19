@@ -26,6 +26,8 @@ Options:<br>
  -p [tcp port]         tcp port (default 502)<br>
  -b [baud]             baud rate (default 9600)<br>
  -d [modbus id]        modbus slave address / unit id (RTU and TCP)<br>
+ -g [registers]        max unused registers read to join placeholders into one request (default 125, 0 = only adjacent)<br>
+ -v                    print modbus requests to stderr<br>
  -h                    help<br>
 
 Pattern string:<br>
@@ -49,3 +51,12 @@ Index:<br>
 Example:<br>
 **mbprint -d1 -i/dev/ttyS0 -b115200 "Some hex value {%08x:a16} and float {%f:a100}"**<br><br>
 **mbprint -i192.168.1.10 -p502 "Temperature {%.1f:a0}"**<br>
+
+## Reading registers in one request
+All registers used by the pattern are read with as few requests as possible
+(at most 125 registers per request). Placeholders are joined into one request
+when at most `-g` unused registers lie between them. If the device rejects such
+a request with "illegal data address" (it has no registers in the gap), the
+request is split into parts with only the registers actually used, and this
+split is kept for the next reads. Use `-v` to see the requests.
+

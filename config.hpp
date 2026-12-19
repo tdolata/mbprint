@@ -16,6 +16,8 @@ public:
     int baud = 9600;         // Modbus RTU default baud rate
     int modbusid = -1;       // -1 = not set (library default)
     bool rtu = false;        // true = serial (RTU), false = TCP
+    int maxGap = 125;        // unused registers allowed inside one request
+    bool verbose = false;    // print modbus requests to stderr
 
     friend std::ostream &operator<<(std::ostream &os, const Config &cfg);
 };
