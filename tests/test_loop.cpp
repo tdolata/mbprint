@@ -199,3 +199,70 @@ TEST(loop_reports_error_text_errors) {
     CHECK_EQ(out.str(), string("1 ERR\n"));
     CHECK_EQ(err.str(), string("mbprint: Illegal data address\n"));
 }
+
+TEST(loop_recovers_after_a_broken_link_with_error_text) {
+    FlakyReader r;
+    r.regs = {{0, 1}};
+    r.failOn = {2};
+    PollOptions po;
+    po.useErrorText = true;
+    Poll p("{%d:e0}", po);
+    LoopOptions o;
+    o.iterations = 3;
+    ostringstream out, err;
+    FakeSleep s;
+    CHECK_EQ(RunLoop(p, r, o, out, err, s.fn()), 1);
+    CHECK_EQ(out.str(), string("1\nERR\n2\n"));
+    CHECK_EQ(r.recovers, 1);
+
+    // An answer of the device, even a refusal, shows that the link works.
+    FlakyReader refused;
+    refused.regs = {{0, 1}};
+    refused.failOn = {2};
+    refused.failAsException = true;
+    Poll p2("{%d:e0}", po);
+    ostringstream out2;
+    RunLoop(p2, refused, o, out2, err, s.fn());
+    CHECK_EQ(refused.recovers, 0);
+}
+
+TEST(loop_stops_between_retries) {
+    FlakyReader r;
+    r.regs = {{0, 1}};
+    r.failOn = {2, 3, 4, 5, 6, 7};
+    bool stop = false;
+    PollOptions po;
+    po.retries = 5;
+    po.stopped = [&] { return stop || r.reads >= 3; };   // "Ctrl+C" during the second attempt
+    Poll p("{%d:e0}", po);
+    LoopOptions o;
+    o.iterations = 0;
+    ostringstream out, err;
+    FakeSleep s;
+    CHECK_EQ(RunLoop(p, r, o, out, err, s.fn()), 0);
+    CHECK_EQ(r.reads, 3);
+    CHECK_EQ(out.str(), string("1\n"));
+    CHECK_EQ(err.str(), string(""));
+
+    // a single read that was given up did not succeed
+    FlakyReader one;
+    one.failOn = {1};
+    stop = true;
+    Poll p1("{%d:e0}", po);
+    CHECK_EQ(RunLoop(p1, one, LoopOptions(), out, err, s.fn()), 1);
+    CHECK_EQ(one.reads, 1);
+}
+
+TEST(loop_stops_between_requests) {
+    FlakyReader r;
+    r.regs = {{0, 1}};
+    r.inputs = {{0, 2}};
+    PollOptions po;
+    po.stopped = [&] { return r.reads >= 1; };
+    Poll p("{%d:e0} {%d:0@i}", po);
+    ostringstream out, err;
+    FakeSleep s;
+    CHECK_EQ(RunLoop(p, r, LoopOptions(), out, err, s.fn()), 1);
+    CHECK_EQ(r.reads, 1);
+    CHECK_EQ(out.str(), string(""));
+}

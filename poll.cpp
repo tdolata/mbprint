@@ -1,5 +1,7 @@
 #include "poll.hpp"
 #include "format.hpp"
+#include <cstring>
+#include <set>
 
 using namespace std;
 
@@ -20,7 +22,7 @@ static string DefaultName(const PatternItem &it) {
 
 Poll::Poll(const string &pattern, const PollOptions &options) : Items(ParsePattern(pattern)), Options(options) {
     map<string, bool> seenText;
-    map<string, int> seenName;
+    set<string> seenName;
     for (size_t i = 0; i < Items.size(); i++) {
         const PatternItem &it = Items[i];
         if (!it.placeholder) continue;
@@ -28,8 +30,9 @@ Poll::Poll(const string &pattern, const PollOptions &options) : Items(ParsePatte
 
         if (seenText[it.text]) continue;   // the same placeholder twice is one field
         seenText[it.text] = true;
-        string name = it.name.empty() ? DefaultName(it) : it.name;
-        if (int n = seenName[name]++) name += "_" + to_string(n + 1);
+        const string base = it.name.empty() ? DefaultName(it) : it.name;
+        string name = base;
+        for (int n = 2; !seenName.insert(name).second; n++) name = base + "_" + to_string(n);
         Columns.emplace_back(name, i);
     }
     Plan = PlanBlocks(Ranges, Options.maxGap);
@@ -41,6 +44,10 @@ vector<string> Poll::FieldNames() const {
     return names;
 }
 
+void Poll::CheckStop() const {
+    if (Options.stopped && Options.stopped()) throw Interrupted();
+}
+
 // Errors where the device answered (modbus exceptions) are not retried.
 void Poll::ReadWithRetry(RegisterReader &reader, const Block &b, uint16_t *buf) {
     for (int attempt = 0;; attempt++) {
@@ -49,6 +56,7 @@ void Poll::ReadWithRetry(RegisterReader &reader, const Block &b, uint16_t *buf) 
             return;
         } catch (const ModbusError &e) {
             if (e.exception || attempt >= Options.retries) throw;
+            CheckStop();
             reader.Recover();
         }
     }
@@ -65,6 +73,7 @@ size_t Poll::ReadBlock(RegisterReader &reader, size_t planIndex, Data &data) {
     } catch (const ModbusError &e) {
         if (!e.illegalAddress) {
             if (!Options.useErrorText) throw;
+            if (!e.exception) LinkBroken = true;
             LastErrors.push_back(e.what());
             return 1;   // the addresses stay missing
         }
@@ -93,7 +102,11 @@ size_t Poll::ReadBlock(RegisterReader &reader, size_t planIndex, Data &data) {
 Sample Poll::Read(RegisterReader &reader) {
     Data data;
     LastErrors.clear();
-    for (size_t i = 0; i < Plan.size();) i += ReadBlock(reader, i, data);
+    LinkBroken = false;
+    for (size_t i = 0; i < Plan.size();) {
+        if (i > 0) CheckStop();
+        i += ReadBlock(reader, i, data);
+    }
 
     vector<string> values(Items.size());
     vector<bool> ok(Items.size(), true);
@@ -133,7 +146,10 @@ Sample Poll::Read(RegisterReader &reader) {
         f.value = values[c.second];
         f.ok = ok[c.second];
         const char conv = it.format.back();
-        f.integer = conv == 'd' || conv == 'i' || conv == 'u';
+        if (it.isText || it.format == "%b") f.kind = FieldKind::Text;
+        else if (conv == 'd' || conv == 'i') f.kind = FieldKind::Integer;
+        else if (conv == 'u') f.kind = FieldKind::Unsigned;
+        else if (strchr("fFeEgG", conv)) f.kind = FieldKind::Float;
         s.fields.push_back(f);
     }
     return s;

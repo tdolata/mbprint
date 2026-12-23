@@ -22,7 +22,13 @@ int RunLoop(Poll &poll, RegisterReader &reader, const LoopOptions &opt, ostream 
     const string header = FormatHeader(opt.format, poll.FieldNames());
     if (!header.empty()) out << header << endl;
 
-    if (opt.iterations == 1) return print(false);
+    if (opt.iterations == 1) {
+        try {
+            return print(false);
+        } catch (const Interrupted &) {
+            return 1;
+        }
+    }
 
     const auto interval = chrono::milliseconds(opt.intervalMs);
     auto next = Clock::now();
@@ -37,6 +43,10 @@ int RunLoop(Poll &poll, RegisterReader &reader, const LoopOptions &opt, ostream 
         }
         try {
             if (print(opt.clear)) result = 1;
+            // With an error text the error is not thrown, but the link may be broken all the same.
+            if (poll.LinkFailed()) reader.Recover();
+        } catch (const Interrupted &) {
+            break;
         } catch (const ModbusError &e) {
             err << "mbprint: " << e.what() << endl;
             result = 1;

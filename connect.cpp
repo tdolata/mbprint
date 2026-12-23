@@ -1,7 +1,11 @@
 #include "connect.hpp"
 #include <cerrno>
 #include <iostream>
+#include <netdb.h>
 #include <stdexcept>
+#include <sys/socket.h>
+#include <termios.h>
+#include <utility>
 
 using namespace std;
 
@@ -60,24 +64,89 @@ void Connection::Recover() {
         cerr << "reconnected" << endl;
 }
 
+// The speed the serial line really has, 0 if unknown. libmodbus 3.1 replaces
+// a baud rate it does not know by 9600 without telling.
+static int LineSpeed(modbus_t *mb) {
+    static const pair<speed_t, int> known[] = {
+        {B50, 50},         {B75, 75},         {B110, 110},       {B134, 134},       {B150, 150},
+        {B200, 200},       {B300, 300},       {B600, 600},       {B1200, 1200},     {B1800, 1800},
+        {B2400, 2400},     {B4800, 4800},     {B9600, 9600},     {B19200, 19200},   {B38400, 38400},
+        {B57600, 57600},   {B115200, 115200}, {B230400, 230400},
+#ifdef B460800
+        {B460800, 460800},
+#endif
+#ifdef B500000
+        {B500000, 500000},
+#endif
+#ifdef B576000
+        {B576000, 576000},
+#endif
+#ifdef B921600
+        {B921600, 921600},
+#endif
+#ifdef B1000000
+        {B1000000, 1000000},
+#endif
+#ifdef B1152000
+        {B1152000, 1152000},
+#endif
+#ifdef B1500000
+        {B1500000, 1500000},
+#endif
+#ifdef B2000000
+        {B2000000, 2000000},
+#endif
+#ifdef B2500000
+        {B2500000, 2500000},
+#endif
+#ifdef B3000000
+        {B3000000, 3000000},
+#endif
+#ifdef B3500000
+        {B3500000, 3500000},
+#endif
+#ifdef B4000000
+        {B4000000, 4000000},
+#endif
+    };
+    termios t;
+    if (tcgetattr(modbus_get_socket(mb), &t) != 0) return 0;
+    const speed_t speed = cfgetospeed(&t);
+    for (const auto &k : known)
+        if (k.first == speed) return k.second;
+    return 0;   // a custom rate, which newer versions of libmodbus can set
+}
+
 Connection::Connection(const Config &cfg) : verbose(cfg.verbose) {
     if (cfg.rtu) {
         mb = modbus_new_rtu(cfg.interface.c_str(), cfg.baud, cfg.parity, cfg.dataBits, cfg.stopBits);
         if (mb == nullptr) Fail("Unable to create the libmodbus RTU context");
     } else {
-        mb = modbus_new_tcp(cfg.interface.c_str(), cfg.port);
+        // Tell an unknown name from a device that does not answer.
+        const string port = to_string(cfg.port);
+        addrinfo hints = {};
+        hints.ai_socktype = SOCK_STREAM;
+        addrinfo *found = nullptr;
+        const int rc = getaddrinfo(cfg.interface.c_str(), port.c_str(), &hints, &found);
+        if (rc != 0) throw runtime_error("Unknown host " + cfg.interface + ": " + gai_strerror(rc));
+        freeaddrinfo(found);
+
+        // Unlike modbus_new_tcp() this one also takes host names and IPv6 addresses.
+        mb = modbus_new_tcp_pi(cfg.interface.c_str(), port.c_str());
         if (mb == nullptr) Fail("Unable to create the libmodbus TCP context");
     }
 
-    // The standard allows serial addresses up to 247; 248-255 are reserved but used by some devices.
-    if (cfg.rtu && cfg.modbusid > 247) {
+    // The standard allows addresses up to 247; 248-255 are reserved but used by some devices.
+    // Without this libmodbus accepts only 255 of them, and only for TCP.
+    if (cfg.modbusid > 247) {
 #if LIBMODBUS_VERSION_CHECK(3, 1, 8)
         if (modbus_enable_quirks(mb, MODBUS_QUIRK_MAX_SLAVE) == -1) Fail("modbus_enable_quirks");
 #else
-        modbus_free(mb);
-        mb = nullptr;
-        throw runtime_error("serial slave address " + to_string(cfg.modbusid) +
-                            " (above 247) needs libmodbus 3.1.8 or newer");
+        if (cfg.rtu || cfg.modbusid != 255) {
+            modbus_free(mb);
+            mb = nullptr;
+            throw runtime_error("slave address " + to_string(cfg.modbusid) + " (above 247) needs libmodbus 3.1.8 or newer");
+        }
 #endif
     }
 
@@ -90,4 +159,13 @@ Connection::Connection(const Config &cfg) : verbose(cfg.verbose) {
 
     if (modbus_connect(mb) == -1)
         Fail("Connection " + cfg.interface + " failed");
+
+    const int speed = cfg.rtu ? LineSpeed(mb) : 0;
+    if (speed != 0 && speed != cfg.baud) {
+        modbus_close(mb);
+        modbus_free(mb);
+        mb = nullptr;
+        throw runtime_error("baud rate " + to_string(cfg.baud) + " is not supported (the serial line would run at " +
+                            to_string(speed) + " baud)");
+    }
 }

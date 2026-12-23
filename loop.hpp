@@ -22,7 +22,8 @@ using SleepUntil = std::function<bool(std::chrono::steady_clock::time_point)>;
 // Reads and prints the pattern according to `opt`. In a multi-read run an
 // error is reported on `err`, the reader is asked to recover, and the loop
 // goes on. A single read rethrows the error. Returns 0 if every read
-// succeeded, 1 otherwise.
+// succeeded, 1 otherwise. A read that Poll gives up (PollOptions::stopped)
+// ends the loop.
 int RunLoop(Poll &poll, RegisterReader &reader, const LoopOptions &opt, std::ostream &out, std::ostream &err,
             const SleepUntil &sleepUntil);
 

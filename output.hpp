@@ -20,6 +20,9 @@ std::string FormatHeader(OutputFormat format, const std::vector<std::string> &fi
 //   json:   {"time":"...","name":value,...}   (unread values are null)
 //   influx: measurement name=value,... timestamp_ns   (unread values are left out;
 //           empty string if nothing was read)
+// The placeholder decides whether a value is a number or a string (FieldKind),
+// so a field always has the same type. A numeric field that holds no number
+// (nan, inf; for influx also an integer outside 64 bits) is treated as unread.
 std::string FormatRecord(OutputFormat format, const Sample &sample, std::chrono::system_clock::time_point time,
                          const std::string &measurement = "mbprint");
 

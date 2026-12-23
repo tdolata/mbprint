@@ -1,4 +1,6 @@
 #include "check.hpp"
+#include <cstdio>
+#include <cstring>
 #include "format.hpp"
 
 using namespace std;
@@ -82,4 +84,31 @@ TEST(format_rejects_unsafe_or_invalid) {
     CHECK_THROWS(Format(0, 16, "%"));
     CHECK_THROWS(Format(0, 16, "x"));
     CHECK_THROWS(Format(0, 16, "%*d"));
+}
+
+TEST(format_integers_that_do_not_fit) {
+    ValueSpec f;
+    f.bits = 32;
+    f.type = 'f';
+    const float huge = 1e30f;
+    uint32_t raw;
+    memcpy(&raw, &huge, sizeof(raw));
+    char expected[64];
+    snprintf(expected, sizeof(expected), "%.0f", (double)huge);
+    CHECK_EQ(FormatValue(raw, f, "%d"), string(expected));
+    CHECK_EQ(FormatValue(raw, f, "%u"), string(expected));
+    CHECK_EQ(FormatValue(raw, f, "%.3d").substr(0, 4), string("1000"));
+    CHECK_THROWS(FormatValue(raw, f, "%x"));
+
+    ValueSpec u;
+    u.bits = 64;
+    u.scaled = true;
+    CHECK_EQ(FormatValue(0xFFFFFFFFFFFFFFFFULL, u, "%u"), string("18446744073709551615"));   // * 1: still exact
+    u.scale = 2;
+    CHECK_EQ(FormatValue(0x4000000000000000ULL, u, "%u"), string("9223372036854775808"));
+    CHECK_EQ(FormatValue(0x4000000000000000ULL, u, "%d"), string("9223372036854775808"));
+    CHECK_EQ(FormatValue(0x4000000000000000ULL, u, "%x"), string("8000000000000000"));
+    CHECK_EQ(FormatValue(0x8000000000000000ULL, u, "%u"), string("18446744073709551616"));
+    u.scale = -1;
+    CHECK_EQ(FormatValue(5, u, "%d"), string("-5"));
 }

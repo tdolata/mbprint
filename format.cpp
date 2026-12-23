@@ -1,4 +1,5 @@
 #include "format.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -105,8 +106,22 @@ string FormatValue(uint64_t raw, const ValueSpec &spec, const string &format) {
     }
 
     // Integer conversions: exact for unscaled integers, rounded otherwise.
-    const bool exact = !spec.scaled && type != 'f';
+    const bool exact = (!spec.scaled || (spec.scale == 1 && spec.offset == 0)) && type != 'f';
     if (!exact && !isfinite(number)) return isnan(number) ? "nan" : (number < 0 ? "-inf" : "inf");
+
+    // llround() of a number that does not fit has no defined result.
+    const double rounded = exact ? 0 : round(number);
+    const bool fitsSigned = rounded >= -9223372036854775808.0 && rounded < 9223372036854775808.0;
+    const bool fitsUnsigned = fitsSigned || (rounded >= 0 && rounded < 18446744073709551616.0);
+    if (!exact && !(conv == 'd' || conv == 'i' ? fitsSigned : fitsUnsigned)) {
+        if (conv != 'd' && conv != 'i' && conv != 'u')
+            throw runtime_error("the value does not fit in 64 bits, which %" + string(1, conv) + " needs");
+        // Decimal digits can be printed all the same; the precision and # mean something else for %f.
+        string f = flags.substr(0, flags.find('.'));
+        f.erase(remove(f.begin(), f.end(), '#'), f.end());
+        snprintf(sbuf, sizeof(sbuf), ("%" + f + ".0f").c_str(), rounded);
+        return sbuf;
+    }
 
     if (conv == 'c') {
         int c = exact ? (int)(v & 0xff) : (int)(llround(number) & 0xff);
@@ -116,7 +131,7 @@ string FormatValue(uint64_t raw, const ValueSpec &spec, const string &format) {
         snprintf(sbuf, sizeof(sbuf), ("%" + flags + "ll" + conv).c_str(), s);
     } else {
         unsigned long long u = exact ? (type == 's' ? (unsigned long long)SignExtend(v, bits) : v)
-                                     : (unsigned long long)llround(number);
+                                     : fitsSigned ? (unsigned long long)llround(number) : (unsigned long long)rounded;
         if (exact && type == 's' && bits < 64) u &= (1ULL << bits) - 1;   // keep %x of a negative value short
         snprintf(sbuf, sizeof(sbuf), ("%" + flags + "ll" + conv).c_str(), u);
     }

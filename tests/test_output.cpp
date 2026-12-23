@@ -72,10 +72,42 @@ TEST(output_padded_numbers) {
     Field f;
     f.name = "n";
     f.value = "   42";
-    f.integer = true;
+    f.kind = FieldKind::Integer;
     s.fields.push_back(f);
     CHECK_EQ(FormatRecord(OutputFormat::Json, s, At(0)), string("{\"time\":\"1970-01-01T00:00:00.000+00:00\",\"n\":42}"));
     CHECK_EQ(FormatRecord(OutputFormat::Influx, s, At(0)), string("mbprint n=42i 0"));
+}
+
+TEST(output_type_comes_from_the_placeholder) {
+    Utc();
+    FakeReader r;
+    r.regs = {{0, 0x01e5}, {1, 42}, {2, 0x3132}, {3, 0x7FC0}, {4, 0}};
+    Poll p("{x=%x:e0} {pad=%05d:e1} {plus=%+d:e1} {s=%s:e2} {o=%o:e1} {f=%.0f:e1} {nan=%f:a3}");
+    const Sample s = p.Read(r);
+    // 1e5 and 12 are not numbers here, 00042 and +42 are; a field never changes its type
+    CHECK_EQ(FormatRecord(OutputFormat::Json, s, At(0)),
+             string("{\"time\":\"1970-01-01T00:00:00.000+00:00\",\"x\":\"1e5\",\"pad\":42,\"plus\":42,\"s\":\"12\","
+                    "\"o\":\"52\",\"f\":42,\"nan\":null}"));
+    CHECK_EQ(FormatRecord(OutputFormat::Influx, s, At(0)),
+             string("mbprint x=\"1e5\",pad=42i,plus=42i,s=\"12\",o=\"52\",f=42 0"));
+}
+
+TEST(output_influx_integers_have_64_bits) {
+    Utc();
+    FakeReader r;
+    r.regs = {{0, 0x8000}, {1, 0}, {2, 0}, {3, 0}, {4, 0x7FFF}, {5, 0xFFFF}, {6, 0xFFFF}, {7, 0xFFFF}};
+    Poll p("{big=%u:g0} {max=%u:g4} {neg=%d:g0}");
+    const Sample s = p.Read(r);
+    CHECK_EQ(FormatRecord(OutputFormat::Influx, s, At(0)),
+             string("mbprint max=9223372036854775807i,neg=-9223372036854775808i 0"));
+    CHECK_EQ(FormatRecord(OutputFormat::Json, s, At(0)),
+             string("{\"time\":\"1970-01-01T00:00:00.000+00:00\",\"big\":9223372036854775808,"
+                    "\"max\":9223372036854775807,\"neg\":-9223372036854775808}"));
+}
+
+TEST(field_names_are_unique) {
+    CHECK(Poll("{a=%d:e1} {a=%d:e2} {a_2=%d:e3} {a=%d:e4}").FieldNames() == (vector<string>{"a", "a_2", "a_2_2", "a_3"}));
+    CHECK(Poll("{%d:e5} {%x:e5} {%d:e5.2}").FieldNames() == (vector<string>{"hr5", "hr5_2", "hr5_2_2"}));
 }
 
 TEST(output_unread_values) {

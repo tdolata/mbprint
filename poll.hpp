@@ -5,6 +5,8 @@
 #include "pattern.hpp"
 #include "reader.hpp"
 #include <cstdint>
+#include <exception>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -14,6 +16,22 @@ struct PollOptions {
     int retries = 0;                       // extra attempts after an error without a device answer
     bool useErrorText = false;             // on a failed read show errorText instead of failing
     std::string errorText = "ERR";
+    std::function<bool()> stopped;         // true: give up (Ctrl+C); checked between attempts and requests
+};
+
+// Thrown by Poll::Read() when PollOptions::stopped says so.
+class Interrupted : public std::exception {
+public:
+    const char *what() const noexcept override { return "interrupted"; }
+};
+
+// What a value is, as its placeholder says: the rendered text alone cannot
+// tell (a hexadecimal 1e5 looks like a number).
+enum class FieldKind {
+    Text,       // %s %c %x %X %o %b %a %A
+    Integer,    // %d %i
+    Unsigned,   // %u
+    Float,      // %f %F %e %E %g %G
 };
 
 // One named value of a read (one per distinct placeholder).
@@ -21,7 +39,7 @@ struct Field {
     std::string name;
     std::string value;      // formatted as the placeholder says
     bool ok = true;         // false: could not be read (only with useErrorText)
-    bool integer = false;   // the format is an integer conversion (%d %i %u)
+    FieldKind kind = FieldKind::Text;
 };
 
 // Result of one read: the filled-in pattern and the values.
@@ -40,6 +58,9 @@ private:
     PollOptions Options;
     std::vector<std::pair<std::string, size_t>> Columns;   // field name -> index in Items
     std::vector<std::string> LastErrors;
+    bool LinkBroken = false;
+
+    void CheckStop() const;
 
     void ReadWithRetry(RegisterReader &reader, const Block &b, uint16_t *buf);
 
@@ -68,6 +89,10 @@ public:
 
     // Errors of the last Render() (only with useErrorText).
     const std::vector<std::string> &Errors() const { return LastErrors; }
+
+    // The last Read() had an error without an answer of the device that was
+    // not thrown (useErrorText): the reader should Recover().
+    bool LinkFailed() const { return LinkBroken; }
 };
 
 #endif

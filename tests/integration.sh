@@ -118,4 +118,35 @@ expect_match "csv" "^time,u,hr0"$'\n'"$TS,-1,4660$" -o csv "{u=%d:e2} {%d:e0}"
 expect_match "json" "^\\{\"time\":\"$TS\",\"u\":-1,\"name\":\"mbprint\"\\}$" -o json "{u=%d:e2} {name=%s:e16#4}"
 expect_match "influx" "^power u=-1i,f=1.5 [0-9]{19}$" -o influx -m power "{u=%d:e2} {f=%g:a4}"
 
+expect "unit ids 248-254 over tcp" "-1 -1" 0 -d250 "{%d:e2} {%d:e2}"
+
+# Host names instead of addresses
+GOT=$("$MBPRINT" -ilocalhost -p"$PORT" "{%d:e2}" 2>&1); RC=$?
+if [ "$GOT" == "-1" ] && [ "$RC" == 0 ]; then echo "[  OK  ] host name"; else echo "[ FAIL ] host name: rc=$RC $GOT"; FAILED=1; fi
+GOT=$("$MBPRINT" -ino-such-host.invalid -p"$PORT" "{%d:e2}" 2>&1); RC=$?
+if [[ "$GOT" == "mbprint: Unknown host no-such-host.invalid: "* ]] && [ "$RC" == 1 ]; then
+    echo "[  OK  ] unknown host"
+else
+    echo "[ FAIL ] unknown host: rc=$RC $GOT"; FAILED=1
+fi
+
+expect_match "json: hexadecimal is a string" '"v":"1234","n":4660\}$' -o json "{v=%x:e0} {n=%05d:e0}"
+
+# Ctrl+C while a read is retried. The server serves one connection at a time:
+# while this one is open, the next one gets no answers.
+exec 3<>"/dev/tcp/127.0.0.1/$PORT"
+START=$(date +%s%N)
+"$MBPRINT" -i127.0.0.1 -p"$PORT" -T300 -r20 "{%d:e0}" > "$WORK/stop.out" 2>&1 &
+PID=$!
+sleep 0.5
+kill -INT $PID
+wait $PID; RC=$?
+MS=$(( ($(date +%s%N) - START) / 1000000 ))
+exec 3>&-
+if [ "$RC" == 1 ] && [ "$MS" -lt 2000 ] && [ ! -s "$WORK/stop.out" ]; then
+    echo "[  OK  ] Ctrl+C during retries ($MS ms)"
+else
+    echo "[ FAIL ] Ctrl+C during retries: rc=$RC after $MS ms"; cat "$WORK/stop.out"; FAILED=1
+fi
+
 exit $FAILED

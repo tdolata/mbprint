@@ -72,7 +72,7 @@ IP address of a Modbus TCP device.
 | `-i interface` | Serial device (a path starting with `/`) or the IP address / host name of a Modbus TCP device. Required. |
 | `-p port` | TCP port (default 502). |
 | `-d id` | Slave address of the device (0-255). Required for the serial line. Addresses 248-255 are reserved by the Modbus standard but used by some serial devices; they need libmodbus 3.1.8 or newer. For Modbus TCP it is the unit identifier, which gateways use to select a device; without `-d` the library default (255) is sent. |
-| `-b baud` | Baud rate of the serial line (default 9600). |
+| `-b baud` | Baud rate of the serial line (default 9600). A rate that the serial line cannot be set to is an error. |
 | `-s 8N1` | Serial line settings: data bits (5-8), parity (`N` none, `E` even, `O` odd) and stop bits (1 or 2), e.g. `8E1`, `7O2`. Default `8N1`. |
 | `-T ms` | Response timeout in milliseconds (1-600000, default 500). |
 
@@ -142,7 +142,9 @@ wrongly to registers they do not have.
 With `-t` the device is read every given number of milliseconds, counted from the
 start of one read to the start of the next (a slow read does not shift the
 following ones), until Ctrl+C or SIGTERM, or `-n` times. `-n` without `-t` repeats
-the reads one after another. An error in one read is printed to standard error and
+the reads one after another. Ctrl+C also ends a read that is being repeated with
+`-r`, after the request that is waiting for its answer (at most the time of `-T`); a
+second Ctrl+C ends the program at once. An error in one read is printed to standard error and
 the loop goes on; after a timeout or a broken connection the connection is reopened
 before the next read.
 
@@ -166,14 +168,14 @@ the time of the read:
 | Format | Output |
 |--------|--------|
 | `csv` | A header line `time,name,...` once, then `time,value,...` for each read. Fields with commas or quotes are quoted. |
-| `json` | One object per line: `{"time":"...","name":value,...}`. Numbers are written as numbers, other values as strings. |
-| `influx` | InfluxDB line protocol: `measurement name=value,... timestamp` with the timestamp in nanoseconds. Integer formats (`%d %i %u`) are written as integers (`42i`), other numbers as floats and the rest as strings. |
+| `json` | One object per line: `{"time":"...","name":value,...}`. The format of the placeholder decides the type, so a value always has the same one: `%d %i %u` and `%f %e %g` are written as numbers (without padding, `+` and leading zeros), all the others (`%x %o %b %c %s`...) as strings. A number that json cannot hold (`nan`, `inf`) is `null`. |
+| `influx` | InfluxDB line protocol: `measurement name=value,... timestamp` with the timestamp in nanoseconds. The format of the placeholder decides the type as for json: `%d %i %u` are written as integers (`42i`), `%f %e %g` as floats and the rest as strings. A value that its type cannot hold (`nan`, `inf`, an integer above 9223372036854775807) is left out. |
 
 The time is local time in ISO 8601 with milliseconds, e.g.
 `2026-12-19T03:02:01.160+01:00`. Values are named with `name=` in the placeholder;
 unnamed values get a name from the area and the address: `hr16` (holding register
 16), `ir5`, `co3`, `di2`, `hr5_3` (bit 3 of register 5). Repeated names get a
-suffix (`_2`, `_3`...). With `-e`, values that could not be read are empty in csv,
+suffix that makes them different (`_2`, `_3`...). With `-e`, values that could not be read are empty in csv,
 `null` in json and left out in influx.
 
 For example:

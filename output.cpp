@@ -1,5 +1,8 @@
 #include "output.hpp"
+#include <cctype>
+#include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <regex>
 #include <stdexcept>
@@ -40,9 +43,19 @@ static bool IsJsonNumber(const string &s) {
     return regex_match(s, re);
 }
 
-static bool IsInteger(const string &s) {
-    static const regex re("^-?(0|[1-9][0-9]*)$");
-    return regex_match(s, re);
+// The rendered value as a JSON number: without padding, a plus sign and
+// leading zeros. Empty when it is not a number (nan, inf).
+static string NumberText(const string &value) {
+    string v = Trim(value);
+    const bool negative = !v.empty() && v[0] == '-';
+    if (!v.empty() && (v[0] == '-' || v[0] == '+')) v.erase(0, 1);
+    v = Trim(v);
+    size_t zeros = 0;
+    while (zeros + 1 < v.size() && v[zeros] == '0' && isdigit((unsigned char)v[zeros + 1])) zeros++;
+    v.erase(0, zeros);
+    if (!v.empty() && v.back() == '.') v.pop_back();   // %#.0f
+    if (negative) v = "-" + v;
+    return IsJsonNumber(v) ? v : "";
 }
 
 static string CsvField(const string &s) {
@@ -86,16 +99,22 @@ static string InfluxName(const string &s, bool key) {
     return r;
 }
 
+// Empty: the value cannot be written with the type of its field.
 static string InfluxValue(const Field &f) {
-    const string v = Trim(f.value);
-    if (f.integer && IsInteger(v)) return v + "i";
-    if (IsJsonNumber(v)) return v;
-    string q = "\"";
-    for (char c : f.value) {
-        if (c == '"' || c == '\\') q += '\\';
-        q += c;
+    if (f.kind == FieldKind::Text) {
+        string q = "\"";
+        for (char c : f.value) {
+            if (c == '"' || c == '\\') q += '\\';
+            q += c;
+        }
+        return q + "\"";
     }
-    return q + "\"";
+    const string v = NumberText(f.value);
+    if (f.kind == FieldKind::Float || v.empty()) return v;
+    // An integer field holds 64 bits with a sign.
+    errno = 0;
+    strtoll(v.c_str(), nullptr, 10);
+    return errno == ERANGE ? "" : v + "i";
 }
 
 string FormatHeader(OutputFormat format, const vector<string> &fieldNames) {
@@ -120,16 +139,17 @@ string FormatRecord(OutputFormat format, const Sample &sample, chrono::system_cl
         case OutputFormat::Json:
             r = "{\"time\":" + JsonString(IsoTime(time));
             for (auto &f : sample.fields) {
-                const string v = Trim(f.value);
-                r += "," + JsonString(f.name) + ":" + (!f.ok ? "null" : IsJsonNumber(v) ? v : JsonString(f.value));
+                const string v = f.kind == FieldKind::Text ? JsonString(f.value) : NumberText(f.value);
+                r += "," + JsonString(f.name) + ":" + (!f.ok || v.empty() ? "null" : v);
             }
             return r + "}";
 
         case OutputFormat::Influx: {
             string fields;
             for (auto &f : sample.fields) {
-                if (!f.ok) continue;
-                fields += (fields.empty() ? "" : ",") + InfluxName(f.name, true) + "=" + InfluxValue(f);
+                const string v = f.ok ? InfluxValue(f) : "";
+                if (v.empty()) continue;
+                fields += (fields.empty() ? "" : ",") + InfluxName(f.name, true) + "=" + v;
             }
             if (fields.empty()) return "";
             const auto ns = chrono::duration_cast<chrono::nanoseconds>(time.time_since_epoch()).count();

@@ -7,12 +7,18 @@
 #include <ctime>
 #include <exception>
 #include <iostream>
+#include <unistd.h>
 
 using namespace std;
 
 static volatile sig_atomic_t stopRequested = 0;
 
-static void OnSignal(int) { stopRequested = 1; }
+// The first signal ends the program after the request that is waiting for its
+// answer; the second one at once.
+static void OnSignal(int) {
+    if (stopRequested) _exit(130);
+    stopRequested = 1;
+}
 
 // Sleeps until `until`; returns false as soon as Ctrl+C / SIGTERM arrives.
 static bool SleepUntilOrSignal(chrono::steady_clock::time_point until) {
@@ -37,6 +43,7 @@ int main(int argc, char **argv) {
         po.retries = config.retries;
         po.useErrorText = config.useErrorText;
         po.errorText = config.errorText;
+        po.stopped = [] { return stopRequested != 0; };
         Poll poll(config.Pattern, po);   // validate the pattern before connecting
         Connection connection(config);
 

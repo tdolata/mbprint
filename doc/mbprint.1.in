@@ -83,6 +83,7 @@ the library default (255) is sent.
 .TP
 .BI \-b " baud"
 Baud rate of the serial line (default 9600).
+A rate that the serial line cannot be set to is an error.
 .TP
 .BI \-s " 8N1"
 Serial line settings: data bits (5\-8), parity
@@ -323,6 +324,11 @@ times.
 without
 .B \-t
 repeats the reads one after another.
+Ctrl+C also ends a read that is being repeated with
+.BR \-r ,
+after the request that is waiting for its answer (at most the time of
+.BR \-T );
+a second Ctrl+C ends the program at once.
 An error in one read is printed to standard error and the loop goes on; after a
 timeout or a broken connection the connection is reopened before the next read.
 .SH ERRORS AND RETRIES
@@ -360,17 +366,36 @@ Fields with commas or quotes are quoted.
 .B json
 One object per line:
 .BR {"time":"...","name":value,...} .
-Numbers are written as numbers, other values as strings.
+The format of the placeholder decides the type, so a value always has the
+same one:
+.B "%d %i %u"
+and
+.B "%f %e %g"
+are written as numbers (without padding,
+.B +
+and leading zeros), all the others
+.RB ( "%x %o %b %c %s" ...)
+as strings.
+A number that json cannot hold
+.RB ( nan ,
+.BR inf )
+is
+.BR null .
 .TP
 .B influx
 InfluxDB line protocol:
 .I "measurement name=value,... timestamp"
 with the timestamp in nanoseconds.
-Integer formats
-.RB ( "%d %i %u" )
+The format of the placeholder decides the type as for json:
+.B "%d %i %u"
 are written as integers
 .RB ( 42i ),
-other numbers as floats and the rest as strings.
+.B "%f %e %g"
+as floats and the rest as strings.
+A value that its type cannot hold
+.RB ( nan ,
+.BR inf ,
+an integer above 9223372036854775807) is left out.
 .PP
 The time is local time in ISO 8601 with milliseconds, e.g.\&
 .BR 2026\-12\-19T03:02:01.160+01:00 .
@@ -384,7 +409,7 @@ in the placeholder; unnamed values get a name from the area and the address:
 .BR di2 ,
 .B hr5_3
 (bit 3 of register 5).
-Repeated names get a suffix
+Repeated names get a suffix that makes them different
 .RB ( _2 ,
 .BR _3 ...).
 With
