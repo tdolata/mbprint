@@ -46,8 +46,14 @@ start_device 255
 expect "other address does not answer" \
     "mbprint: modbus_read_registers index:7 count:1: Connection timed out" 1 -d254 "{%d:e7}"
 expect "serial settings" "7" 0 -d255 -b19200 -s8E1 "{%d:e7}"
-expect "unsupported baud rate" \
-    "mbprint: baud rate 14400 is not supported (the serial line would run at 9600 baud)" 1 -d255 -b14400 "{%d:e7}"
+# libmodbus up to 3.1.10 would silently use 9600 baud; newer versions really set the rate.
+GOT=$("$MBPRINT" -i"$DEV" -T300 -d255 -b14400 "{%d:e7}" 2>&1); RC=$?
+if { [ "$GOT" == "7" ] && [ "$RC" == 0 ]; } ||
+   { [ "$GOT" == "mbprint: baud rate 14400 is not supported (the serial line would run at 9600 baud)" ] && [ "$RC" == 1 ]; }; then
+    echo "[  OK  ] unusual baud rate: $GOT"
+else
+    echo "[ FAIL ] unusual baud rate: rc=$RC $GOT"; FAILED=1
+fi
 expect "missing -d" "Missing slave address (-d) for the serial line $DEV" 1 "{%d:e7}"
 
 exit $FAILED
